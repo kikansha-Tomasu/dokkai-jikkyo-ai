@@ -45,14 +45,34 @@ function cleanStaleBuildAssets(): Plugin {
   };
 }
 
-// Defense-in-depth for the dev/preview servers, aligned with server/index.ts.
-// CSP is intentionally omitted here because it would break Vite HMR, inline
-// styles and injected a11y test scripts.
+// Defense-in-depth headers for both dev and preview servers, aligned with server/index.ts.
+// CSP is deliberately preview-only: Vite HMR and injected a11y scripts need a
+// permissive dev document, but the production build has no such requirement.
 const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
 };
+
+// The production build uses module scripts, externally loaded Google Fonts,
+// React inline styles, blob AudioWorklets and same-origin /api calls. Gemini
+// Live is the only browser-side external WebSocket. Everything else is locked down.
+const previewCsp = [
+  "default-src 'self'",
+  "script-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob: data:",
+  "worker-src 'self' blob:",
+  "connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const previewHeaders = { ...securityHeaders, 'Content-Security-Policy': previewCsp };
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), cleanStaleBuildAssets()],
@@ -74,12 +94,22 @@ export default defineConfig({
     },
   },
   preview: {
-    headers: securityHeaders,
+    headers: previewHeaders,
+    // Mirror dev so `npm run preview` can exercise the full production flow.
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     // The plugin above cleans generated assets individually (recursive cleanup
     // fails silently in the OneDrive-synced folder).
     emptyOutDir: false,
+    // Global warning threshold (not pdfjs-specific): the lazily loaded pdfjs
+    // chunk is 500.15 kB / gzip 149.79 kB, just over Vite's 500 kB default.
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks(id) {

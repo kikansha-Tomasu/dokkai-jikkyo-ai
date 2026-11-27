@@ -48,6 +48,21 @@ jobs:
       - name: E2E smoke + axe (WCAG 2.1 AA)
         run: npm run test:e2e
 
+      - name: Start production preview
+        run: |
+          npm run preview > /tmp/dokkai-preview.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/dokkai-preview.log
+          exit 1
+
+      - name: Production CSP verification
+        run: npm run test:preview
+
       - name: Upload E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4
