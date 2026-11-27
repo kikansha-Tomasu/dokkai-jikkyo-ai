@@ -53,6 +53,20 @@ const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
   ? (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim())
   : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3001', 'http://127.0.0.1:3001'];
 
+// Simple request logging middleware (development only)
+if (process.env.NODE_ENV !== 'production') {
+  app.use((req, _res, next) => {
+    const start = Date.now();
+    _res.on('finish', () => {
+      const duration = Date.now() - start;
+      if (req.path.startsWith('/api')) {
+        console.log(`[API] ${req.method} ${req.path} ${_res.statusCode} ${duration}ms`);
+      }
+    });
+    next();
+  });
+}
+
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (same-origin, curl, server-to-server)
@@ -424,7 +438,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(status).json({ error: message });
 });
 
-app.listen(PORT, '127.0.0.1', () => {
+const server = app.listen(PORT, '127.0.0.1', () => {
   console.log(`[読解実況AI API] Listening on http://127.0.0.1:${PORT}`);
   // Serialize GPU warmups in isolated child workers so Express /api/health always responds in <2ms
   // and CUDA (TTS) + Vulkan (Local LLM) never contend on driver initialization.
@@ -432,3 +446,43 @@ app.listen(PORT, '127.0.0.1', () => {
     warmupHfTts('F1', true);
   });
 });
+
+// Graceful shutdown: clean up child processes on SIGTERM/SIGINT
+function gracefulShutdown(signal: string): void {
+  console.log(`[読解実況AI API] Received ${signal}, shutting down gracefully...`);
+  server.close(() => {
+    console.log('[読解実況AI API] HTTP server closed.');
+    // Dispose of child workers
+    try {
+      void import('./localLlm.ts').then((m) => m.disposeLocalLlm());
+    } catch {
+      // ignore
+    }
+    try {
+      void import('./localStt.ts').then((m) => m.disposeLocalStt());
+    } catch {
+      // ignore
+    }
+    try {
+      void import('./localOcr.ts').then((m) => m.shutdownOcrWorker());
+    } catch {
+      // ignore
+    }
+    try {
+      void import('./sbv2Bridge.ts').then((m) => m.shutdownSbv2Worker());
+    } catch {
+      // ignore
+    }
+    console.log('[読解実況AI API] Shutdown complete.');
+    process.exit(0);
+  });
+
+  // Force exit after 10 seconds if graceful shutdown fails
+  setTimeout(() => {
+    console.error('[読解実況AI API] Forced shutdown after timeout.');
+    process.exit(1);
+  }, 10000);
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
