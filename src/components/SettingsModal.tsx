@@ -209,6 +209,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
+          {/* Explicit demo-mode opt-in: silent demo fallback is never used for real analysis */}
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EAE3D5] bg-white p-3">
+            <input
+              type="checkbox"
+              checked={draft.preferDemoMode}
+              onChange={(e) => setDraft({ ...draft, preferDemoMode: e.target.checked })}
+              className="mt-0.5 accent-[#1D4ED8]"
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#1C1E21]">デモモード</span>
+              <span className="mt-0.5 block text-[11px] text-[#525866]">
+                サーバーに接続できない場合もサンプル問題で体験します（実際の解析結果ではありません）
+              </span>
+            </span>
+          </label>
+
           {/* Gemini Cloud Options (shown ONLY when Gemini mode is selected) */}
           {isGeminiMode && (
             <div className="space-y-4 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF]/40 p-3.5">
