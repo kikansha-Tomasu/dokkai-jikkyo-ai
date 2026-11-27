@@ -30,12 +30,14 @@
 
 ## セットアップと起動
 
+Node.js 22.19 以上（または 24 以上）が必要です（PDF.js v6 / Vitest 5 / Lighthouse 13 の要件）。
+
 ```bash
 npm install
 npm run dev
 ```
 
-起動後、ブラウザで `http://localhost:5173` を開きます（バックエンドAPIは `http://127.0.0.1:3001` で同時起動します）。
+起動後、ブラウザで `http://localhost:5173` を開きます（バックエンドAPIは `http://127.0.0.1:3001` で同時起動します）。PDF アップロードは Chrome 119 / Safari 17.4 / Firefox 121 以降が必要です（PDF.js v6 が `Promise.withResolvers` を使用するため）。画像アップロードは PDF.js を読み込まないため、これらの制約を受けません。
 
 ### Gemini API キーの設定（任意：未設定でも体験デモモードで動作）
 
@@ -51,6 +53,7 @@ npm run dev
 - `npm run dev` — フロントエンド（Vite）＋バックエンド（Express）を同時起動
 - `npm run build` — TypeScript型チェック＋本番ビルド
 - `npm test` — Vitest 単体テスト実行
+- `npm run test:e2e` — ヘッドレス Edge でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` と `E2E_BASE_URL=http://localhost:5173` を設定。Edge の場所は `EDGE_PATH` で変更可）
 
 ### 本番環境での CORS 設定
 
