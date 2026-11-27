@@ -1,0 +1,142 @@
+import { GeneratorWorkspace } from '@/components/GeneratorWorkspace.tsx';
+import { Header, type MainTab } from '@/components/Header.tsx';
+import { HistoryWorkspace } from '@/components/HistoryWorkspace.tsx';
+import { LiveStudio } from '@/components/LiveStudio.tsx';
+import { SettingsModal } from '@/components/SettingsModal.tsx';
+import { UploadWorkspace } from '@/components/UploadWorkspace.tsx';
+import { checkServerHealth, type ServerHealth } from '@/lib/api.ts';
+import {
+  deleteSessionFromHistory,
+  loadHistory,
+  loadSettings,
+  saveSessionToHistory,
+  saveSettings,
+} from '@/lib/storage.ts';
+import type { AppSettings, ExamSession, WeaknessDrillPreset } from '@shared/types.ts';
+import React, { useEffect, useState } from 'react';
+
+export const App: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<MainTab>('upload');
+  const [activeSession, setActiveSession] = useState<ExamSession | null>(null);
+  const [drillPreset, setDrillPreset] = useState<WeaknessDrillPreset | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [history, setHistory] = useState<ExamSession[]>(() => loadHistory());
+  const [health, setHealth] = useState<ServerHealth>({
+    ok: false,
+    hasServerApiKey: false,
+    defaultModel: 'gemini-4-hydrogen',
+  });
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    checkServerHealth().then(setHealth);
+  }, []);
+
+  const handleOpenSettings = () => {
+    setIsSettingsOpen(true);
+    void checkServerHealth().then(setHealth);
+  };
+
+  const handleSaveSettings = (next: AppSettings) => {
+    setSettings(next);
+    saveSettings(next);
+  };
+
+  const handleOpenNewSession = (session: ExamSession) => {
+    const nextHistory = saveSessionToHistory(session);
+    setHistory(nextHistory);
+    setActiveSession(session);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateActiveSession = (updated: ExamSession) => {
+    setActiveSession(updated);
+    const nextHistory = saveSessionToHistory(updated);
+    setHistory(nextHistory);
+  };
+
+  const handleStartWeaknessDrill = (preset: WeaknessDrillPreset) => {
+    setDrillPreset(preset);
+    setActiveSession(null);
+    setActiveTab('generate');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectTab = (tab: MainTab) => {
+    setActiveSession(null);
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F4F0E8] text-[#1C1E21]">
+      <Header
+        activeTab={activeTab}
+        historyCount={history.length}
+        onSelectTab={handleSelectTab}
+        onOpenSettings={handleOpenSettings}
+      />
+
+      <main>
+        {activeSession ? (
+          <LiveStudio
+            session={activeSession}
+            settings={settings}
+            health={health}
+            onUpdateSession={handleUpdateActiveSession}
+            onBack={() => setActiveSession(null)}
+            onRetryNewExam={
+              activeTab === 'generate'
+                ? () => {
+                    setActiveSession(null);
+                    setActiveTab('generate');
+                  }
+                : undefined
+            }
+          />
+        ) : activeTab === 'upload' ? (
+          <UploadWorkspace
+            settings={settings}
+            health={health}
+            onSessionReady={handleOpenNewSession}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
+        ) : activeTab === 'generate' ? (
+          <GeneratorWorkspace
+            settings={settings}
+            health={health}
+            drillPreset={drillPreset}
+            onClearDrillPreset={() => setDrillPreset(null)}
+            onSessionCompleted={(s) => {
+              setDrillPreset(null);
+              handleOpenNewSession(s);
+            }}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
+        ) : (
+          <HistoryWorkspace
+            sessions={history}
+            onOpenSession={(s) => {
+              setActiveSession(s);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onDeleteSession={(id) => setHistory(deleteSessionFromHistory(id))}
+            onStartWeaknessDrill={handleStartWeaknessDrill}
+            onGoUpload={() => handleSelectTab('upload')}
+            onGoGenerate={() => handleSelectTab('generate')}
+          />
+        )}
+      </main>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        settings={settings}
+        health={health}
+        onSave={handleSaveSettings}
+        onClose={() => setIsSettingsOpen(false)}
+      />
+    </div>
+  );
+};
+
+export default App;

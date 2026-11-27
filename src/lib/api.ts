@@ -1,0 +1,437 @@
+import { createDemoGeneratedDraft, createDemoSession } from '@/data/demoExams.ts';
+import { answerInDemoTutor, buildSessionTutorContext, type TutorAnswer } from '@/lib/demoTutor.ts';
+import { gradeExamLocally } from '@/lib/grading.ts';
+import type {
+  AppSettings,
+  CommentaryStep,
+  DifficultyLevel,
+  ExamQuestion,
+  ExamSession,
+  GeminiTtsVoice,
+  GeneratedExamDraft,
+  HfTtsVoice,
+  PageImageData,
+  PassageBlock,
+  QuestionFormatPreference,
+  QuestionGrade,
+  ReadingMap,
+  StepPhase,
+  Subject,
+} from '@shared/types.ts';
+
+export interface ServerHealth {
+  ok: boolean;
+  hasServerApiKey: boolean;
+  defaultModel: string;
+  hasLocalAi?: boolean;
+  localAiReady?: boolean;
+  localLlmAvailable?: boolean;
+  localLlmLoading?: boolean;
+  localLlmModel?: string;
+  localLlmGpu?: string;
+  localOcrAvailable?: boolean;
+  localSttAvailable?: boolean;
+  localSttReady?: boolean;
+  localSttLoading?: boolean;
+  localSttModel?: string;
+  hasHuggingFaceTts?: boolean;
+  hfTtsModel?: string;
+  hfTtsReady?: boolean;
+  hfTtsReadyVoices?: HfTtsVoice[];
+}
+
+export async function checkServerHealth(): Promise<ServerHealth> {
+  try {
+    const res = await fetch('/api/health');
+    if (!res.ok) throw new Error('health check failed');
+    return (await res.json()) as ServerHealth;
+  } catch {
+    return { ok: false, hasServerApiKey: false, defaultModel: 'gemini-4-hydrogen' };
+  }
+}
+
+/** True when Gemini Cloud API is explicitly selected AND an API key is configured. */
+export function shouldUseLiveApi(settings: AppSettings, health: ServerHealth): boolean {
+  if (settings.preferDemoMode) return false;
+  if (settings.aiProvider !== 'gemini') return false;
+  return Boolean(settings.apiKey.trim() || health.hasServerApiKey);
+}
+
+/**
+ * True when backend AI (API-free Local AI by default, or optional Gemini API) should handle requests.
+ * Works out-of-the-box with ZERO API key whenever the local server is running.
+ */
+export function shouldUseServerAi(settings: AppSettings, health: ServerHealth): boolean {
+  if (settings.preferDemoMode) return false;
+  if (settings.aiProvider === 'gemini') {
+    return Boolean(settings.apiKey.trim() || health.hasServerApiKey);
+  }
+  return health.ok !== false;
+}
+
+function buildHeaders(settings: AppSettings): HeadersInit {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (settings.aiProvider === 'gemini' && settings.apiKey.trim()) {
+    headers['x-gemini-api-key'] = settings.apiKey.trim();
+  }
+  return headers;
+}
+
+export async function analyzeExamRequest(params: {
+  settings: AppSettings;
+  health: ServerHealth;
+  subjectHint: Subject | 'auto';
+  pageImages?: PageImageData[];
+  rawText?: string;
+  userFocusNote?: string;
+}): Promise<{ session: ExamSession; usedDemoFallback: boolean }> {
+  if (!shouldUseServerAi(params.settings, params.health)) {
+    const fallbackSubject: Subject =
+      params.subjectHint === 'auto' ? 'modern_jp' : params.subjectHint;
+    const demo = createDemoSession(fallbackSubject);
+    if (params.pageImages && params.pageImages.length > 0) {
+      demo.pageImages = params.pageImages;
+    }
+    return { session: demo, usedDemoFallback: true };
+  }
+
+  const res = await fetch('/api/analyze', {
+    method: 'POST',
+    headers: buildHeaders(params.settings),
+    body: JSON.stringify({
+      aiProvider: params.settings.aiProvider,
+      subjectHint: params.subjectHint,
+      pageImages: params.pageImages,
+      rawText: params.rawText,
+      userFocusNote: params.userFocusNote,
+      model: params.settings.model,
+    }),
+  });
+
+  const data = (await res.json()) as { session?: ExamSession; error?: string };
+  if (!res.ok || !data.session) {
+    throw new Error(data.error || '問題の解析に失敗しました。');
+  }
+
+  return { session: data.session, usedDemoFallback: false };
+}
+
+export async function generateExamRequest(params: {
+  settings: AppSettings;
+  health: ServerHealth;
+  subject: Subject;
+  difficulty: DifficultyLevel;
+  format: QuestionFormatPreference;
+  topic?: string;
+}): Promise<{ draft: GeneratedExamDraft; usedDemoFallback: boolean }> {
+  if (!shouldUseServerAi(params.settings, params.health)) {
+    const draft = createDemoGeneratedDraft(
+      params.subject,
+      params.difficulty,
+      params.format,
+      params.topic,
+    );
+    return { draft, usedDemoFallback: true };
+  }
+
+  const res = await fetch('/api/generate-exam', {
+    method: 'POST',
+    headers: buildHeaders(params.settings),
+    body: JSON.stringify({
+      aiProvider: params.settings.aiProvider,
+      subject: params.subject,
+      difficulty: params.difficulty,
+      format: params.format,
+      topic: params.topic,
+      model: params.settings.model,
+    }),
+  });
+
+  const data = (await res.json()) as { draft?: GeneratedExamDraft; error?: string };
+  if (!res.ok || !data.draft) {
+    throw new Error(data.error || 'AI作問に失敗しました。');
+  }
+
+  return { draft: data.draft, usedDemoFallback: false };
+}
+
+export async function gradeAndCommentaryRequest(params: {
+  settings: AppSettings;
+  health: ServerHealth;
+  draft: GeneratedExamDraft;
+  userAnswers: Record<string, string>;
+}): Promise<{
+  grades: QuestionGrade[];
+  overallDiagnosis: string;
+  steps: CommentaryStep[];
+  readingMap: ReadingMap;
+  usedModel: string;
+}> {
+  if (!shouldUseServerAi(params.settings, params.health) || params.draft.precomputedSteps) {
+    const local = gradeExamLocally(params.draft.questions, params.userAnswers);
+    const demoBase = createDemoSession(params.draft.subject);
+    const baseSteps = params.draft.precomputedSteps ?? demoBase.steps;
+
+    const personalizedSteps = baseSteps.map((step) => {
+      if (step.phase !== 'solving' || !step.relatedQuestionId) return step;
+      const g = local.grades.find((gr) => gr.questionId === step.relatedQuestionId);
+      if (!g) return step;
+      const prefix =
+        g.status === 'correct'
+          ? '【あなたの解答：見事正解！】'
+          : g.status === 'partial'
+            ? `【あなたの解答：部分点 ${g.earnedPoints}/${g.maxPoints}点】`
+            : g.status === 'unanswered'
+              ? '【あなたの解答：未回答】'
+              : '【あなたの解答：惜しい！ここを要チェック】';
+      return {
+        ...step,
+        monologue: `${prefix} ${step.monologue}`,
+      };
+    });
+
+    return {
+      grades: local.grades,
+      overallDiagnosis: local.overallDiagnosis,
+      steps: personalizedSteps,
+      readingMap: params.draft.precomputedReadingMap ?? demoBase.readingMap,
+      usedModel: params.draft.usedModel ?? 'ローカル採点＋実況解説',
+    };
+  }
+
+  const res = await fetch('/api/grade-and-commentary', {
+    method: 'POST',
+    headers: buildHeaders(params.settings),
+    body: JSON.stringify({
+      aiProvider: params.settings.aiProvider,
+      subject: params.draft.subject,
+      title: params.draft.title,
+      blocks: params.draft.blocks as PassageBlock[],
+      questions: params.draft.questions as ExamQuestion[],
+      userAnswers: params.userAnswers,
+      model: params.settings.model,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    grades?: QuestionGrade[];
+    overallDiagnosis?: string;
+    steps?: CommentaryStep[];
+    readingMap?: ReadingMap;
+    usedModel?: string;
+    error?: string;
+  };
+
+  if (!res.ok || !data.grades || !data.steps || !data.readingMap) {
+    throw new Error(data.error || '採点と実況解説の生成に失敗しました。');
+  }
+
+  return {
+    grades: data.grades,
+    overallDiagnosis: data.overallDiagnosis ?? '',
+    steps: data.steps,
+    readingMap: data.readingMap,
+    usedModel: data.usedModel ?? 'ローカルAI',
+  };
+}
+
+export async function askTutorChatRequest(params: {
+  settings: AppSettings;
+  health: ServerHealth;
+  session: ExamSession;
+  question: string;
+  currentStepIndex: number;
+  previousInteractionId?: string;
+}): Promise<TutorAnswer> {
+  if (!shouldUseServerAi(params.settings, params.health)) {
+    return answerInDemoTutor(params.session, params.question, params.currentStepIndex);
+  }
+
+  const currentStep = params.session.steps[params.currentStepIndex];
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: buildHeaders(params.settings),
+      body: JSON.stringify({
+        aiProvider: params.settings.aiProvider,
+        subject: params.session.subject,
+        sessionContextText: buildSessionTutorContext(params.session),
+        question: params.question,
+        currentStepNumber: currentStep?.stepNumber ?? 1,
+        previousInteractionId: params.previousInteractionId,
+        model: params.settings.model,
+      }),
+    });
+
+    const data = (await res.json()) as Partial<TutorAnswer> & { error?: string };
+    if (!res.ok || !data.reply) {
+      throw new Error(data.error || 'AI講師への質問送信に失敗しました。');
+    }
+
+    return {
+      reply: data.reply,
+      citedStepNumber: data.citedStepNumber,
+      citedQuote: data.citedQuote,
+      followUpSuggestions: data.followUpSuggestions ?? [],
+      interactionId: data.interactionId,
+    };
+  } catch (err) {
+    // Graceful fallback to context-aware local rule tutor if local LLM isn't loaded yet
+    if (params.settings.aiProvider !== 'gemini') {
+      return answerInDemoTutor(params.session, params.question, params.currentStepIndex);
+    }
+    throw err;
+  }
+}
+
+export async function fetchHuggingFaceTtsAudio(params: {
+  text: string;
+  voice?: HfTtsVoice;
+  speed?: number;
+  phase?: StepPhase;
+}): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  durationSec?: number;
+  model?: string;
+}> {
+  const res = await fetch('/api/tts/hf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text: params.text,
+      voice: params.voice ?? 'F1',
+      speed: params.speed ?? 1.03,
+      phase: params.phase,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    audioBase64?: string;
+    mimeType?: string;
+    durationSec?: number;
+    model?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.audioBase64) {
+    throw new Error(data.error || 'ローカル音声の生成に失敗しました。');
+  }
+  return {
+    audioBase64: data.audioBase64,
+    mimeType: data.mimeType || 'audio/wav',
+    durationSec: data.durationSec,
+    model: data.model,
+  };
+}
+
+export async function warmupHuggingFaceVoice(voice: HfTtsVoice): Promise<void> {
+  try {
+    await fetch('/api/tts/hf/warmup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice }),
+    });
+  } catch {
+    // Non-fatal background warmup
+  }
+}
+
+export async function transcribeLocalAudioRequest(params: {
+  audioBase64: string;
+  language?: 'ja' | 'en' | 'auto';
+}): Promise<{ text: string; durationSec: number; model: string; device: string }> {
+  const res = await fetch('/api/stt/local', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      audioBase64: params.audioBase64,
+      language: params.language ?? 'ja',
+    }),
+  });
+
+  const data = (await res.json()) as {
+    text?: string;
+    durationSec?: number;
+    model?: string;
+    device?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || 'ローカル音声認識に失敗しました。');
+  }
+  return {
+    text: (data.text ?? '').trim(),
+    durationSec: data.durationSec ?? 0,
+    model: data.model ?? 'openai/whisper-small',
+    device: data.device ?? 'cpu',
+  };
+}
+
+export function warmupLocalSttRequest(): void {
+  void fetch('/api/stt/local/warmup', { method: 'POST' }).catch(() => undefined);
+}
+
+export async function fetchGeminiTtsAudio(params: {
+  settings: AppSettings;
+  text: string;
+  voice?: GeminiTtsVoice;
+  style?: string;
+}): Promise<{ audioBase64: string; mimeType: string }> {
+  const res = await fetch('/api/tts', {
+    method: 'POST',
+    headers: buildHeaders(params.settings),
+    body: JSON.stringify({
+      text: params.text,
+      voice: params.voice ?? params.settings.geminiTtsVoice,
+      style: params.style,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    audioBase64?: string;
+    mimeType?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.audioBase64) {
+    throw new Error(data.error || 'Gemini TTS の音声生成に失敗しました。');
+  }
+  return {
+    audioBase64: data.audioBase64,
+    mimeType: data.mimeType || 'audio/wav',
+  };
+}
+
+export async function requestLiveEphemeralToken(params: {
+  settings: AppSettings;
+}): Promise<{
+  token: string;
+  expireTime: string;
+  model: 'gemini-3.8-live' | 'gemini-3.8-live-extended-thinking';
+}> {
+  const res = await fetch('/api/live-token', {
+    method: 'POST',
+    headers: buildHeaders(params.settings),
+    body: JSON.stringify({
+      liveModel: params.settings.liveModel,
+    }),
+  });
+
+  const data = (await res.json()) as {
+    token?: string;
+    expireTime?: string;
+    model?: 'gemini-3.8-live' | 'gemini-3.8-live-extended-thinking';
+    error?: string;
+  };
+
+  if (!res.ok || !data.token || !data.model) {
+    throw new Error(data.error || 'Gemini Live セッションの認証トークン取得に失敗しました。');
+  }
+
+  return {
+    token: data.token,
+    expireTime: data.expireTime ?? '',
+    model: data.model,
+  };
+}

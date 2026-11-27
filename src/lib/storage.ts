@@ -1,0 +1,136 @@
+import type { AppSettings, ExamSession } from '@shared/types.ts';
+
+const SETTINGS_KEY = 'dokkai_jikkyo_settings_v1';
+const HF_TTS_MIGRATION_KEY = 'dokkai_jikkyo_hf_tts_migrated_v2';
+const LOCAL_AI_MIGRATION_KEY = 'dokkai_jikkyo_local_ai_migrated_v2';
+const AUTO_VOICE_MIGRATION_KEY = 'dokkai_jikkyo_auto_voice_migrated_v1';
+const HISTORY_KEY = 'dokkai_jikkyo_history_v1';
+const MAX_HISTORY_ITEMS = 25;
+
+const VALID_HF_VOICES = new Set(['F1', 'F2', 'M1', 'M2']);
+const VALID_GEMINI_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Sadaltager']);
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  aiProvider: 'local',
+  apiKey: '',
+  model: 'gemini-4-hydrogen',
+  preferDemoMode: false,
+  autoVoiceNarration: true,
+  defaultPlaybackSpeed: 1,
+  ttsEngine: 'huggingface_tts',
+  hfTtsVoice: 'F1',
+  geminiTtsVoice: 'Zephyr',
+  liveModel: 'gemini-3.8-live',
+};
+
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const merged: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+    };
+    let changed = false;
+    // Normalize legacy voice IDs seamlessly (old F3 = amitaro_normal -> new F1; old Sulafat -> Zephyr)
+    if (!VALID_HF_VOICES.has(merged.hfTtsVoice)) {
+      merged.hfTtsVoice = 'F1';
+      changed = true;
+    }
+    if (!VALID_GEMINI_VOICES.has(merged.geminiTtsVoice)) {
+      merged.geminiTtsVoice = 'Zephyr';
+      changed = true;
+    }
+    // One-time seamless upgrade to Hugging Face local TTS for existing saved settings
+    if (!localStorage.getItem(HF_TTS_MIGRATION_KEY)) {
+      localStorage.setItem(HF_TTS_MIGRATION_KEY, '1');
+      if (merged.ttsEngine !== 'huggingface_tts') {
+        merged.ttsEngine = 'huggingface_tts';
+        changed = true;
+      }
+    }
+    // One-time seamless switch to API-free Local AI (preserves any saved Gemini key if user switches back)
+    if (!localStorage.getItem(LOCAL_AI_MIGRATION_KEY)) {
+      localStorage.setItem(LOCAL_AI_MIGRATION_KEY, '1');
+      if (merged.aiProvider !== 'local') {
+        merged.aiProvider = 'local';
+        changed = true;
+      }
+      if (merged.ttsEngine === 'gemini_tts') {
+        merged.ttsEngine = 'huggingface_tts';
+        changed = true;
+      }
+    }
+    // One-time seamless upgrade from the old default (autoVoiceNarration: false -> true)
+    // so existing users get 1-click narration out of the box; any subsequent manual OFF choice is preserved!
+    if (!localStorage.getItem(AUTO_VOICE_MIGRATION_KEY)) {
+      localStorage.setItem(AUTO_VOICE_MIGRATION_KEY, '1');
+      if (!merged.autoVoiceNarration) {
+        merged.autoVoiceNarration = true;
+        changed = true;
+      }
+    }
+    if (changed) saveSettings(merged);
+    return merged;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(AUTO_VOICE_MIGRATION_KEY, '1');
+  } catch {
+    // Ignore quota issues
+  }
+}
+
+export function loadHistory(): ExamSession[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ExamSession[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSessionToHistory(session: ExamSession): ExamSession[] {
+  const existing = loadHistory().filter((s) => s.id !== session.id);
+  const next = [session, ...existing].slice(0, MAX_HISTORY_ITEMS);
+
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    // If large base64 pageImages exceed localStorage quota, store text-backed version for older items
+    const compacted = next.map((item, idx) =>
+      idx === 0 ? item : { ...item, pageImages: undefined },
+    );
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(compacted));
+      return compacted;
+    } catch {
+      const strippedAll = next.map((item) => ({ ...item, pageImages: undefined }));
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(strippedAll));
+      } catch {
+        // Last resort: ignore storage write failure
+      }
+      return strippedAll;
+    }
+  }
+}
+
+export function deleteSessionFromHistory(sessionId: string): ExamSession[] {
+  const next = loadHistory().filter((s) => s.id !== sessionId);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
