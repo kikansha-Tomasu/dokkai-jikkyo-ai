@@ -21,21 +21,35 @@ function trySetItem(key: string, value: string): boolean {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 /** Reject corrupt/legacy history entries before they can crash the render tree. */
 function isExamSession(value: unknown): value is ExamSession {
-  if (!value || typeof value !== 'object') return false;
-  const s = value as Partial<ExamSession>;
+  if (!isRecord(value)) return false;
+  const readingMap = value.readingMap;
   return (
-    typeof s.id === 'string' &&
-    typeof s.createdAt === 'string' &&
-    !Number.isNaN(Date.parse(s.createdAt)) &&
-    VALID_SUBJECTS.has(s.subject as Subject) &&
-    typeof s.title === 'string' &&
-    Array.isArray(s.blocks) &&
-    Array.isArray(s.questions) &&
-    Array.isArray(s.steps) &&
-    Boolean(s.readingMap) &&
-    typeof s.readingMap === 'object'
+    typeof value.id === 'string' &&
+    typeof value.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(value.createdAt)) &&
+    VALID_SUBJECTS.has(value.subject as Subject) &&
+    typeof value.title === 'string' &&
+    Array.isArray(value.blocks) &&
+    value.blocks.every(isRecord) &&
+    Array.isArray(value.questions) &&
+    value.questions.every(isRecord) &&
+    Array.isArray(value.steps) &&
+    value.steps.every(
+      (step) =>
+        isRecord(step) &&
+        Array.isArray(step.annotations) &&
+        step.annotations.every(
+          (annotation) => isRecord(annotation) && isRecord(annotation.target),
+        ),
+    ) &&
+    isRecord(readingMap) &&
+    Array.isArray(readingMap.structureNodes)
   );
 }
 

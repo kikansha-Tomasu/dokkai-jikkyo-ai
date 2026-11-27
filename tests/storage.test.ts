@@ -170,9 +170,15 @@ describe('storage (localStorage persistence)', () => {
         questions: [],
         readingMap: valid.readingMap,
       };
+      const badNullStep = { ...valid, id: 'bad-null-step', steps: [null] };
+      const badReadingMap = {
+        ...valid,
+        id: 'bad-map',
+        readingMap: { mainTheme: 'x', thesisSummary: 'x', overallAdvice: 'x' },
+      };
       localStorage.setItem(
         'dokkai_jikkyo_history_v1',
-        JSON.stringify([valid, badSubject, badMissingSteps]),
+        JSON.stringify([valid, badSubject, badMissingSteps, badNullStep, badReadingMap]),
       );
       expect(loadHistory().map((s) => s.id)).toEqual(['ok']);
     });
