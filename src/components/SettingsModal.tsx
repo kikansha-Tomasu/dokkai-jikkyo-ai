@@ -137,7 +137,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9]"
+            className="rounded-lg p-1.5 text-[#5B677A] hover:bg-[#F1F5F9]"
             aria-label="設定を閉じる"
           >
             <X className="h-4 w-4" />
@@ -252,7 +252,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowKey((v) => !v)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#64748B] hover:text-[#1C1E21]"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#5B677A] hover:text-[#1C1E21]"
                     aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
                   >
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -322,7 +322,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <div>
                   <div className="font-bold text-[#1C1E21]">ローカルAI音声（推奨）</div>
-                  <div className="text-[11px] text-[#64748B]">API不要・日英ハイブリッド</div>
+                  <div className="text-[11px] text-[#5B677A]">API不要・日英ハイブリッド</div>
                 </div>
               </label>
 
@@ -342,7 +342,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <div>
                   <div className="font-bold text-[#1C1E21]">ブラウザ標準音声</div>
-                  <div className="text-[11px] text-[#64748B]">軽量フォールバック</div>
+                  <div className="text-[11px] text-[#5B677A]">軽量フォールバック</div>
                 </div>
               </label>
 

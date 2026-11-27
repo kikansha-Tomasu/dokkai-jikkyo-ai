@@ -108,7 +108,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
               <span className="text-2xl font-extrabold text-[#1D4ED8]">
                 {userAttempt.totalScore}
               </span>
-              <span className="text-xs font-semibold text-[#64748B]">
+              <span className="text-xs font-semibold text-[#5B677A]">
                 {' '}
                 / {userAttempt.maxScore}点
               </span>
@@ -117,7 +117,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
           <p className="mt-2.5 text-xs leading-relaxed text-[#1F2937]">
             {userAttempt.overallDiagnosis}
           </p>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B677A]">
             <span>
               解答時間: {Math.floor(userAttempt.elapsedSeconds / 60)}分
               {userAttempt.elapsedSeconds % 60}秒
@@ -160,7 +160,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                 className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                   active
                     ? 'border-[#1C1E21] bg-[#1C1E21] text-white'
-                    : 'border-[#E5DFD3] bg-[#FAF8F4] text-[#64748B] hover:bg-[#F1ECE2]'
+                    : 'border-[#E5DFD3] bg-[#FAF8F4] text-[#5B677A] hover:bg-[#F1ECE2]'
                 }`}
               >
                 {CATEGORY_LABELS[cat]}
@@ -304,7 +304,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                         <li key={b.choiceId} className="flex items-start gap-1.5 text-[11px]">
                           <span
                             className={`mt-0.5 shrink-0 font-bold ${
-                              b.verdict === 'correct' ? 'text-[#047857]' : 'text-[#64748B]'
+                              b.verdict === 'correct' ? 'text-[#047857]' : 'text-[#5B677A]'
                             }`}
                           >
                             {b.verdict === 'correct' ? '◎' : '×'} {ch?.label ?? b.choiceId}
@@ -329,7 +329,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                               {isMatched ? '✓ ' : '・'}
                               {r.point}
                             </span>
-                            <span className="shrink-0 text-[#64748B]">{r.weight}点</span>
+                            <span className="shrink-0 text-[#5B677A]">{r.weight}点</span>
                           </li>
                         );
                       })}
@@ -403,7 +403,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onDeleteStudyNote(n.id)}
-                      className="no-print shrink-0 rounded p-0.5 text-[#64748B] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                      className="no-print shrink-0 rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
                       aria-label="メモを削除"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

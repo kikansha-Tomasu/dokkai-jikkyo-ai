@@ -618,8 +618,11 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
               <div
                 ref={verticalScrollRef}
                 data-testid="vertical-passage-scroller"
+                tabIndex={0}
+                role="region"
+                aria-label="問題本文（縦書きスクロール）"
                 onScroll={handleVerticalPassageScroll}
-                className="vertical-exam-flow my-2 min-h-[380px] max-h-[540px] w-full rounded-xl border border-[#EDE7DC] bg-[#FDFBF7]/80 px-5 py-7"
+                className="vertical-exam-flow my-2 min-h-[380px] max-h-[540px] w-full rounded-xl border border-[#EDE7DC] bg-[#FDFBF7]/80 px-5 py-7 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
               >
                 {blocks.map((block) => (
                   <div key={block.id} className="ml-8 first:ml-0">
@@ -716,7 +719,7 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
           {/* Questions Section */}
           {questions.length > 0 && (
             <section aria-label="設問" className="relative z-10 mt-8 border-t border-[#E2DACB] pt-6">
-              <h3 className="mb-4 text-xs font-bold tracking-wider text-[#64748B]">
+              <h3 className="mb-4 text-xs font-bold tracking-wider text-[#5B677A]">
                 設問
               </h3>
               <div className="space-y-6">

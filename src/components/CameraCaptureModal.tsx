@@ -204,7 +204,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               <h2 id="camera-modal-title" className="text-sm font-bold text-[#1C1E21]">
                 Webカメラで問題用紙を撮影
               </h2>
-              <p className="text-[11px] text-[#64748B]">
+              <p className="text-[11px] text-[#5B677A]">
                 複数ページの連続撮影にも対応しています（最大6枚）
               </p>
             </div>
@@ -228,7 +228,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 stopStream();
                 onClose();
               }}
-              className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9]"
+              className="rounded-lg p-1.5 text-[#5B677A] hover:bg-[#F1F5F9]"
               aria-label="カメラ画面を閉じる"
             >
               <X className="h-4 w-4" />
@@ -401,7 +401,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                               .map((item, nIdx) => ({ ...item, pageIndex: nIdx })),
                           )
                         }
-                        className="rounded p-0.5 text-[#64748B] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                        className="rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
                         aria-label={`撮影ページ${idx + 1}を削除`}
                       >
                         <Trash2 className="h-3 w-3" />

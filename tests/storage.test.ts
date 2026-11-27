@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   deleteSessionFromHistory,
@@ -192,6 +192,79 @@ describe('storage (localStorage persistence)', () => {
       try {
         const result = saveSessionToHistory(makeSession('unsaved'));
         expect(result.map((s) => s.id)).toEqual(['existing']);
+      } finally {
+        localStorage.setItem = originalSetItem;
+      }
+    });
+
+    it('notifies the user when older sessions lose page images due to quota limits', () => {
+      const older = {
+        ...makeSession('older'),
+        pageImages: [{ pageIndex: 0, dataUrl: 'data:image/png;base64,OLDER_IMAGE', width: 1, height: 1 }],
+      };
+      saveSessionToHistory(older);
+      const newest = {
+        ...makeSession('newest'),
+        pageImages: [{ pageIndex: 0, dataUrl: 'data:image/png;base64,NEWER_IMAGE', width: 1, height: 1 }],
+      };
+      const originalSetItem = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = (key: string, value: string) => {
+        if (
+          key === 'dokkai_jikkyo_history_v1' &&
+          value.includes('OLDER_IMAGE') &&
+          value.includes('NEWER_IMAGE')
+        ) {
+          throw new Error('quota exceeded');
+        }
+        originalSetItem(key, value);
+      };
+      const notice = vi.fn();
+      try {
+        const result = saveSessionToHistory(newest, notice);
+        expect(result[0].id).toBe('newest');
+        expect(result[1].pageImages).toBeUndefined();
+        expect(notice).toHaveBeenCalledTimes(1);
+        expect(notice.mock.calls[0][0]).toContain('過去のセッションの問題画像を削除');
+      } finally {
+        localStorage.setItem = originalSetItem;
+      }
+    });
+
+    it('notifies the user when the newest session also loses its page images', () => {
+      const newest = {
+        ...makeSession('newest'),
+        pageImages: [{ pageIndex: 0, dataUrl: 'data:image/png;base64,NEWER_IMAGE', width: 1, height: 1 }],
+      };
+      const originalSetItem = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = (key: string, value: string) => {
+        if (key === 'dokkai_jikkyo_history_v1' && value.includes('NEWER_IMAGE')) {
+          throw new Error('quota exceeded');
+        }
+        originalSetItem(key, value);
+      };
+      const notice = vi.fn();
+      try {
+        const result = saveSessionToHistory(newest, notice);
+        expect(result[0].id).toBe('newest');
+        expect(result[0].pageImages).toBeUndefined();
+        expect(notice).toHaveBeenCalledTimes(1);
+        expect(notice.mock.calls[0][0]).toContain('最新のセッションでも閲覧できません');
+      } finally {
+        localStorage.setItem = originalSetItem;
+      }
+    });
+
+    it('notifies the user when not even the session itself could be persisted', () => {
+      const originalSetItem = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = () => {
+        throw new Error('quota exceeded');
+      };
+      const notice = vi.fn();
+      try {
+        const result = saveSessionToHistory(makeSession('unsaved'), notice);
+        expect(result).toEqual([]);
+        expect(notice).toHaveBeenCalledTimes(1);
+        expect(notice.mock.calls[0][0]).toContain('保存できませんでした');
       } finally {
         localStorage.setItem = originalSetItem;
       }

@@ -37,11 +37,11 @@ export const WeaknessDashboard: React.FC<WeaknessDashboardProps> = ({
 
         <div className="flex flex-wrap gap-2.5">
           <div className="rounded-xl border border-[#EFEAE0] bg-[#FAF8F4] px-3.5 py-2 text-center">
-            <div className="text-[10px] font-bold text-[#64748B]">累計セッション</div>
+            <div className="text-[10px] font-bold text-[#5B677A]">累計セッション</div>
             <div className="text-base font-extrabold text-[#1C1E21]">{report.totalSessions}</div>
           </div>
           <div className="rounded-xl border border-[#EFEAE0] bg-[#FAF8F4] px-3.5 py-2 text-center">
-            <div className="text-[10px] font-bold text-[#64748B]">採点済み演習</div>
+            <div className="text-[10px] font-bold text-[#5B677A]">採点済み演習</div>
             <div className="text-base font-extrabold text-[#1C1E21]">{report.totalGradedSessions}</div>
           </div>
           <div className="rounded-xl border border-[#DBEAFE] bg-[#EFF6FF] px-3.5 py-2 text-center">
@@ -83,7 +83,7 @@ export const WeaknessDashboard: React.FC<WeaknessDashboardProps> = ({
                 />
               </div>
 
-              <div className="mt-2 flex items-center justify-between text-[11px] text-[#64748B]">
+              <div className="mt-2 flex items-center justify-between text-[11px] text-[#5B677A]">
                 <span>閲覧 {st.sessionCount}回 / 採点 {st.gradedCount}回</span>
                 {st.bestScorePct !== null && (
                   <span className="inline-flex items-center gap-0.5 font-semibold text-[#047857]">

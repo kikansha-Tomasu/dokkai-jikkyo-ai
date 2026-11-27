@@ -175,7 +175,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
           <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5DFD3] bg-[#FAF8F4] px-3 py-1.5 text-xs font-mono font-bold text-[#1C1E21]">
             <Clock className="h-3.5 w-3.5 text-[#B45309]" />
             {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-            <span className="font-sans text-[11px] font-normal text-[#64748B]">
+            <span className="font-sans text-[11px] font-normal text-[#5B677A]">
               / 目安 {draft.targetMinutes}分
             </span>
           </div>
@@ -228,7 +228,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                 <button
                   type="button"
                   onClick={() => setScratchMarks([])}
-                  className="ml-1 inline-flex items-center gap-1 text-[11px] text-[#64748B] hover:text-[#B91C1C]"
+                  className="ml-1 inline-flex items-center gap-1 text-[11px] text-[#5B677A] hover:text-[#B91C1C]"
                 >
                   <Trash2 className="h-3 w-3" />
                   クリア({scratchMarks.length})
@@ -236,7 +236,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
               )}
             </div>
             {markFeedback && (
-              <span className="text-[11px] text-[#64748B]">{markFeedback}</span>
+              <span className="text-[11px] text-[#5B677A]">{markFeedback}</span>
             )}
           </div>
 
@@ -248,7 +248,10 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
             {isVertical ? (
               <div
                 ref={verticalScrollRef}
-                className="vertical-exam-flow min-h-[440px] max-h-[620px] w-full max-w-full rounded-xl border border-[#EDE7DC] bg-[#FDFBF7]/80 px-5 py-6"
+                tabIndex={0}
+                role="region"
+                aria-label="問題文プレビュー（縦書きスクロール）"
+                className="vertical-exam-flow min-h-[440px] max-h-[620px] w-full max-w-full rounded-xl border border-[#EDE7DC] bg-[#FDFBF7]/80 px-5 py-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
               >
                 {draft.blocks.map((block) => (
                   <div key={block.id} data-block-id={block.id} className="ml-8 first:ml-0">
@@ -385,7 +388,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                                 className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
                                   isEliminated
                                     ? 'border-[#64748B] bg-[#475569] text-white'
-                                    : 'border-[#E5DFD3] bg-[#FAF8F4] text-[#64748B] hover:bg-[#FEE2E2] hover:text-[#991B1B]'
+                                    : 'border-[#E5DFD3] bg-[#FAF8F4] text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#991B1B]'
                                 }`}
                               >
                                 ×消去
@@ -414,7 +417,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                           }`}
                         />
                         <div className="mt-1 flex items-center justify-between text-[11px]">
-                          <span className="text-[#64748B]">記述解答</span>
+                          <span className="text-[#5B677A]">記述解答</span>
                           <span className={overLimit ? 'font-bold text-[#DC2626]' : 'text-[#525866]'}>
                             {charCount}字{q.maxChars ? ` / 上限 ${q.maxChars}字` : ''}
                           </span>

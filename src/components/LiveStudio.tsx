@@ -807,7 +807,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   stageKind === 'image'
                     ? 'bg-[#EFF6FF] text-[#1E40AF]'
-                    : 'text-[#64748B] hover:text-[#1C1E21]'
+                    : 'text-[#5B677A] hover:text-[#1C1E21]'
                 }`}
               >
                 <FileImage className="h-3.5 w-3.5" />
@@ -819,7 +819,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   stageKind === 'text'
                     ? 'bg-[#EFF6FF] text-[#1E40AF]'
-                    : 'text-[#64748B] hover:text-[#1C1E21]'
+                    : 'text-[#5B677A] hover:text-[#1C1E21]'
                 }`}
               >
                 <BookOpenText className="h-3.5 w-3.5" />

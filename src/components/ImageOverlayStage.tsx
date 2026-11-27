@@ -466,7 +466,7 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
             <button
               type="button"
               onClick={onResetBoxes}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-2 py-1 text-[11px] font-semibold text-[#64748B] hover:bg-[#FEE2E2] hover:text-[#991B1B]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-2 py-1 text-[11px] font-semibold text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#991B1B]"
             >
               <RotateCcw className="h-3 w-3" />
               リセット

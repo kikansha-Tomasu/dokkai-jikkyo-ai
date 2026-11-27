@@ -98,7 +98,7 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
                     <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}>
                       {meta.name}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#5B677A]">
                       <Calendar className="h-3 w-3" />
                       {dateStr}
                     </span>

@@ -432,7 +432,12 @@ app.use('/api', (_req, res) => {
 });
 
 // Global error handler
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.message === 'Not allowed by CORS') {
+    console.warn('[Express] CORS rejected origin:', req.headers.origin ?? '(none)');
+    res.status(403).json({ error: 'Not allowed by CORS' });
+    return;
+  }
   console.error('[Express] Unhandled error:', err);
   const { status, message } = formatError(err);
   res.status(status).json({ error: message });

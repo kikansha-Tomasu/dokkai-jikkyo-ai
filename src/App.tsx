@@ -28,6 +28,7 @@ export const App: React.FC = () => {
     defaultModel: 'gemini-4-hydrogen',
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   useEffect(() => {
     checkServerHealth().then(setHealth);
@@ -43,8 +44,19 @@ export const App: React.FC = () => {
     saveSettings(next);
   };
 
+  const persistSession = (session: ExamSession): ExamSession[] => {
+    let notice: string | null = null;
+    const nextHistory = saveSessionToHistory(session, (message) => {
+      notice = message;
+    });
+    // A later successful save clears an older quota warning instead of leaving
+    // a stale "images were removed" banner on screen.
+    setStorageNotice(notice);
+    return nextHistory;
+  };
+
   const handleOpenNewSession = (session: ExamSession) => {
-    const nextHistory = saveSessionToHistory(session);
+    const nextHistory = persistSession(session);
     setHistory(nextHistory);
     setActiveSession(session);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -52,7 +64,7 @@ export const App: React.FC = () => {
 
   const handleUpdateActiveSession = (updated: ExamSession) => {
     setActiveSession(updated);
-    const nextHistory = saveSessionToHistory(updated);
+    const nextHistory = persistSession(updated);
     setHistory(nextHistory);
   };
 
@@ -77,6 +89,23 @@ export const App: React.FC = () => {
         onSelectTab={handleSelectTab}
         onOpenSettings={handleOpenSettings}
       />
+
+      {storageNotice && (
+        <div
+          role="status"
+          className="mx-auto mt-3 flex max-w-[1440px] items-start justify-between gap-3 rounded-lg border border-[#D6A64A] bg-[#FFF6DF] px-4 py-3 text-[13px] text-[#6B4E10] sm:px-6"
+        >
+          <span>{storageNotice}</span>
+          <button
+            type="button"
+            onClick={() => setStorageNotice(null)}
+            className="min-h-[44px] min-w-[44px] shrink-0 rounded px-2 font-medium text-[#6B4E10] hover:bg-[#F7E6BE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B4E10]"
+            aria-label="通知を閉じる"
+          >
+            閉じる
+          </button>
+        </div>
+      )}
 
       <main>
         {activeSession ? (

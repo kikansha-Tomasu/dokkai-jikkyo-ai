@@ -1,7 +1,7 @@
 import { CameraCaptureModal } from '@/components/CameraCaptureModal.tsx';
 import { analyzeExamRequest, type ServerHealth } from '@/lib/api.ts';
 import { enhanceDocumentDataUrl } from '@/lib/imageEnhancer.ts';
-import { filesToPageImages } from '@/lib/pdfRenderer.ts';
+import { renderImageFile } from '@/lib/imagePageRenderer.ts';
 import { createSampleExamImageSession } from '@/lib/sampleExamImage.ts';
 import { SUBJECT_META } from '@shared/techniques.ts';
 import type { AppSettings, ExamSession, PageImageData, Subject } from '@shared/types.ts';
@@ -60,7 +60,18 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
     setErrorMsg(null);
     setIsRenderingFiles(true);
     try {
-      const rendered = await filesToPageImages(files);
+      const rendered: PageImageData[] = [];
+      for (const file of files) {
+        if (rendered.length >= 6) break;
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          // PDF.js is large; load it only when a PDF is actually selected.
+          const { pdfFileToPageImages } = await import('@/lib/pdfRenderer.ts');
+          const pdfPages = await pdfFileToPageImages(file, rendered.length);
+          rendered.push(...pdfPages.slice(0, 6 - rendered.length));
+        } else if (file.type.startsWith('image/')) {
+          rendered.push(await renderImageFile(file, rendered.length));
+        }
+      }
       if (rendered.length === 0) {
         setErrorMsg('PNG・JPG・WebP画像またはPDFファイルを選択してください。');
       } else {
@@ -69,7 +80,12 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
         );
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。');
+      const msg = err instanceof Error ? err.message.trim() : '';
+      setErrorMsg(
+        msg && /[ぁ-んァ-ン一-龯]/.test(msg)
+          ? msg
+          : 'ファイルの読み込みに失敗しました。ページを再読み込みして再度お試しください。',
+      );
     } finally {
       setIsRenderingFiles(false);
     }
@@ -175,7 +191,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 inputMode === 'file'
                   ? 'bg-white text-[#1C1E21] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#1C1E21]'
+                  : 'text-[#5B677A] hover:text-[#1C1E21]'
               }`}
             >
               <FileImage className="h-3.5 w-3.5" />
@@ -187,7 +203,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 inputMode === 'text'
                   ? 'bg-white text-[#1C1E21] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#1C1E21]'
+                  : 'text-[#5B677A] hover:text-[#1C1E21]'
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
@@ -318,7 +334,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                                   .map((item, nIdx) => ({ ...item, pageIndex: nIdx })),
                               );
                             }}
-                            className="rounded p-0.5 text-[#64748B] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                            className="rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
                             aria-label={`ページ${idx + 1}を削除`}
                           >
                             <Trash2 className="h-3 w-3" />

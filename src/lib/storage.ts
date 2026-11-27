@@ -137,7 +137,10 @@ export function loadHistory(): ExamSession[] {
   }
 }
 
-export function saveSessionToHistory(session: ExamSession): ExamSession[] {
+export function saveSessionToHistory(
+  session: ExamSession,
+  onNotice?: (message: string) => void,
+): ExamSession[] {
   const existing = loadHistory().filter((s) => s.id !== session.id);
   const next = [session, ...existing].slice(0, MAX_HISTORY_ITEMS);
 
@@ -149,14 +152,26 @@ export function saveSessionToHistory(session: ExamSession): ExamSession[] {
     const compacted = next.map((item, idx) =>
       idx === 0 ? item : { ...item, pageImages: undefined },
     );
+    const hadOlderImages = next.slice(1).some((item) => item.pageImages?.length);
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(compacted));
+      if (hadOlderImages) {
+        onNotice?.(
+          '保存容量の制限により、過去のセッションの問題画像を削除してテキストのみ保存しました。最新のセッションの画像は保持されています。',
+        );
+      }
       return compacted;
     } catch {
       const strippedAll = next.map((item) => ({ ...item, pageImages: undefined }));
-      if (trySetItem(HISTORY_KEY, JSON.stringify(strippedAll))) return strippedAll;
+      if (trySetItem(HISTORY_KEY, JSON.stringify(strippedAll))) {
+        onNotice?.(
+          '保存容量の制限により、問題画像を削除してテキストのみ保存しました。画像は最新のセッションでも閲覧できません。',
+        );
+        return strippedAll;
+      }
       // Nothing was persisted — reflect the actual stored state instead of an
       // optimistic session that will vanish on reload.
+      onNotice?.('保存容量が不足しているため、このセッションを履歴に保存できませんでした。');
       return loadHistory();
     }
   }

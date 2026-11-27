@@ -60,7 +60,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
 
   if (!step) {
     return (
-      <div className="rounded-2xl border border-[#E5DFD3] bg-white p-6 text-center text-sm text-[#64748B]">
+      <div className="rounded-2xl border border-[#E5DFD3] bg-white p-6 text-center text-sm text-[#5B677A]">
         実況ステップがありません。
       </div>
     );
@@ -79,7 +79,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
             aria-live="polite"
           >
             <p className="font-bold text-[#14171C]">待機中</p>
-            <p className="mt-1 text-xs text-[#64748B]">
+            <p className="mt-1 text-xs text-[#5B677A]">
               「実況再生」を押すと開始します。
             </p>
           </div>
@@ -169,7 +169,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
               type="button"
               onClick={onTogglePlay}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1E21] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#334155]"
-              aria-label={isPlaying ? '実況を一時停止 (Space)' : '実況を自動再生 (Space)'}
+              aria-label={`${isPlaying ? '一時停止' : isPausedMidStep ? '再開' : currentStepIndex >= steps.length - 1 ? '最初から再生' : '実況再生'} (Space)`}
             >
               {isPlaying ? (
                 <>
@@ -255,7 +255,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
                   className={`rounded-md px-1.5 py-1 text-[11px] font-bold transition ${
                     playbackSpeed === spd
                       ? 'bg-white text-[#1C1E21] shadow-xs'
-                      : 'text-[#64748B] hover:text-[#1C1E21]'
+                      : 'text-[#5B677A] hover:text-[#1C1E21]'
                   }`}
                 >
                   {spd}x
