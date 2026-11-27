@@ -475,6 +475,71 @@ export function prefetchCommentaryAudio(
   });
 }
 
+/** Start browser Web Speech as a fallback while keeping the live animation clock attached. */
+function startBrowserFallback(
+  gen: number,
+  text: string,
+  rate: number,
+  onEnd?: () => void,
+): void {
+  if (gen !== speechGeneration) return;
+  const browserTrack: ActiveSpeechTrack = {
+    gen,
+    kind: 'browser',
+    durationSec: Math.max(1.0, text.length * 0.14),
+    baseOffsetSec: 0,
+    startedAtSec: typeof performance !== 'undefined' ? performance.now() / 1000 : Date.now() / 1000,
+    playbackRate: Math.max(0.5, Math.min(2.2, rate)),
+    browserText: text,
+    browserCharOffset: 0,
+    browserUtteranceToken: 1,
+    browserOnEnd: () => {
+      if (gen === speechGeneration) onEnd?.();
+    },
+  };
+  activeSpeechTrack = browserTrack;
+  speakWithBrowserSpeech(text, {
+    rate: browserTrack.playbackRate,
+    isCurrent: () =>
+      gen === speechGeneration &&
+      activeSpeechTrack === browserTrack &&
+      browserTrack.browserUtteranceToken === 1,
+    onCharBoundary: (offset) => {
+      if (activeSpeechTrack === browserTrack && browserTrack.browserUtteranceToken === 1) {
+        browserTrack.browserCharOffset = Math.min(text.length, offset);
+      }
+    },
+    onEnd: () => {
+      if (activeSpeechTrack === browserTrack && browserTrack.browserUtteranceToken === 1) {
+        activeSpeechTrack = null;
+        browserTrack.browserOnEnd?.();
+      }
+    },
+  });
+}
+
+/** Last-resort guard for unexpected audio setup errors (e.g. Audio constructor unavailable). */
+function reportAssetPlaybackFailure(
+  gen: number,
+  text: string,
+  rate: number,
+  options: {
+    disableBrowserFallback?: boolean;
+    onError?: (message: string) => void;
+    onEnd?: () => void;
+  },
+  err: unknown,
+): void {
+  if (gen !== speechGeneration) return;
+  const raw = err instanceof Error ? err.message.trim() : '';
+  options.onError?.(raw || '音声の再生に失敗しました。');
+  if (options.disableBrowserFallback) {
+    options.onEnd?.();
+  } else {
+    startBrowserFallback(gen, text, rate, options.onEnd);
+  }
+}
+
 /**
  * Unified commentary/tutor narrator:
  * 1. Default: Local AI Voice (`Style-Bert-VITS2` JP + `Supertonic-3` EN, 44.1kHz local ONNX, zero API key)
@@ -630,6 +695,7 @@ export async function speakCommentary(
     const audio = new Audio(asset.objectUrl);
     audio.playbackRate = htmlRate;
     activeHtmlAudio = audio;
+    let playFailed = false;
     const estDuration = Math.max(1.0, clean.length * 0.14);
 
     audio.onloadedmetadata = () => {
@@ -659,18 +725,21 @@ export async function speakCommentary(
       if (activeSpeechTrack?.gen === gen) activeSpeechTrack = null;
       if (gen === speechGeneration) options.onEnd?.();
     };
-    audio.onerror = () => {
+    const handlePlaybackFailure = () => {
+      // `error` and a rejected play() can describe the same failure: handle it exactly once.
+      if (playFailed) return;
+      playFailed = true;
       if (activeHtmlAudio === audio) activeHtmlAudio = null;
       if (activeSpeechTrack?.gen === gen) activeSpeechTrack = null;
-      if (gen === speechGeneration) {
-        if (options.disableBrowserFallback) {
-          options.onError?.('音声の再生に失敗しました。');
-          options.onEnd?.();
-        } else {
-          speakWithBrowserSpeech(clean, { rate: options.rate, onEnd: options.onEnd });
-        }
+      if (gen !== speechGeneration) return;
+      if (options.disableBrowserFallback) {
+        options.onError?.('音声の再生に失敗しました。ブラウザの音声再生許可を確認してください。');
+        options.onEnd?.();
+      } else {
+        startBrowserFallback(gen, clean, htmlRate, options.onEnd);
       }
     };
+    audio.onerror = handlePlaybackFailure;
 
     const initOffset =
       typeof options.startOffsetSec === 'number'
@@ -693,7 +762,13 @@ export async function speakCommentary(
       audioCtxState: 'htmlaudio',
       rate: htmlRate,
     });
-    await audio.play();
+    try {
+      await audio.play();
+    } catch {
+      // Autoplay can be blocked (NotAllowedError) or interrupted (AbortError).
+      // Never leave callers with an unhandled rejection or a stuck loading state.
+      handlePlaybackFailure();
+    }
     return true;
   };
 
@@ -704,7 +779,11 @@ export async function speakCommentary(
       const asset = await resolveHfAudioAsset(clean, options.settings, options.phase);
       options.onLoadingChange?.(false);
       if (gen !== speechGeneration) return;
-      await playAsset(asset, 'huggingface_tts');
+      try {
+        await playAsset(asset, 'huggingface_tts');
+      } catch (err) {
+        reportAssetPlaybackFailure(gen, clean, readLiveRate(), options, err);
+      }
       return;
     } catch (err) {
       options.onLoadingChange?.(false);
@@ -744,7 +823,11 @@ export async function speakCommentary(
 
       options.onLoadingChange?.(false);
       if (gen !== speechGeneration) return;
-      await playAsset(asset, 'gemini_tts');
+      try {
+        await playAsset(asset, 'gemini_tts');
+      } catch (err) {
+        reportAssetPlaybackFailure(gen, clean, readLiveRate(), options, err);
+      }
       return;
     } catch (err) {
       options.onLoadingChange?.(false);
