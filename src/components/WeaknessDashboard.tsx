@@ -72,7 +72,15 @@ export const WeaknessDashboard: React.FC<WeaknessDashboardProps> = ({
                 </span>
               </div>
 
-              <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#EAE3D5]">
+              <div
+                role="progressbar"
+                aria-label={`${meta.name}の平均正答率`}
+                aria-valuenow={st.avgScorePct ?? 0}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuetext={st.avgScorePct !== null ? `${st.avgScorePct}%` : '未演習'}
+                className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#EAE3D5]"
+              >
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
@@ -158,6 +166,7 @@ export const WeaknessDashboard: React.FC<WeaknessDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartDrill(w.drillPreset)}
+                    aria-label={`${meta.name}「${w.techniqueTag}」の特訓問題を作成`}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1E21] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#334155]"
                   >
                     <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />

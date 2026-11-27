@@ -1543,6 +1543,7 @@ function renderEyeGazeMarker(
 
   return (
     <g
+      role="img"
       className="no-print pointer-events-none"
       data-testid={opts.testId}
       data-eye-x={gx.toFixed(1)}

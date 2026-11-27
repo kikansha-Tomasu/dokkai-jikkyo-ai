@@ -66,8 +66,51 @@ let llmLastError: string | null = null;
 let nextReqId = 1;
 const pendingReqs = new Map<number, PendingWorkerReq>();
 
+/** Distinguishable failures so the UI can explain why local AI degraded. */
+export class LocalLlmBusyError extends Error {}
+export class LocalLlmTimeoutError extends Error {}
+
 // Serial queue so only one prompt runs on the GPU at a time
 let llmQueue: Promise<unknown> = Promise.resolve();
+/** Jobs enqueued but not yet started (used by /api/health for user-facing progress). */
+let waitingLlmJobs = 0;
+/** Currently executing GPU prompt, including warmup. */
+let activeLlmJobs = 0;
+/** Backpressure: never let an unbounded pile of prompts accumulate. */
+const MAX_WAITING_LLM_JOBS = 8;
+
+/**
+ * All GPU work (prompts and warmup) shares one FIFO queue. Counters are kept
+ * separately so /api/health can distinguish "waiting" from "my job is running".
+ */
+function enqueueLlmJob<T>(execute: () => Promise<T>): Promise<T> {
+  if (waitingLlmJobs >= MAX_WAITING_LLM_JOBS) {
+    return Promise.reject(
+      new LocalLlmBusyError('ローカルAIへの解析リクエストが集中しています。少し待ってからもう一度お試しください。'),
+    );
+  }
+  waitingLlmJobs += 1;
+  const run = async (): Promise<T> => {
+    waitingLlmJobs = Math.max(0, waitingLlmJobs - 1);
+    activeLlmJobs += 1;
+    try {
+      return await execute();
+    } finally {
+      activeLlmJobs = Math.max(0, activeLlmJobs - 1);
+    }
+  };
+  const job = llmQueue.then(run, run);
+  llmQueue = job.catch(() => undefined);
+  return job;
+}
+
+/** Slow GPUs can raise the worker-side analyze budget without touching source. */
+export function getAnalyzeTimeoutMs(): number {
+  const configured = Number(process.env.LOCAL_LLM_ANALYZE_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured >= 1000
+    ? Math.min(configured, 600_000)
+    : 140_000;
+}
 
 function rejectAllPending(reason: string): void {
   for (const [, entry] of pendingReqs) {
@@ -117,6 +160,8 @@ export function getLocalLlmStatus(): {
   modelName: string;
   gpuDevice: string;
   error: string | null;
+  queuedJobs: number;
+  activeJobs: number;
 } {
   const modelPath = resolveLocalLlmModelPath();
   const modelName = modelPath
@@ -129,6 +174,8 @@ export function getLocalLlmStatus(): {
     modelName,
     gpuDevice: llmGpuDevice,
     error: llmLastError,
+    queuedJobs: waitingLlmJobs,
+    activeJobs: activeLlmJobs,
   };
 }
 
@@ -183,7 +230,14 @@ function ensureWorker(): Promise<void> {
             if (msg.ok) {
               entry.resolve(msg);
             } else {
-              entry.reject(new Error(String(msg.error || 'Local LLM worker error')));
+              const workerMessage = String(msg.error || 'Local LLM worker error');
+              // Worker-side timeouts are the common case; classify them explicitly
+              // so the UI does not mislabel them as a generic analysis failure.
+              if (/^(timeout after|GPU throughput too low)/i.test(workerMessage)) {
+                entry.reject(new LocalLlmTimeoutError(workerMessage));
+              } else {
+                entry.reject(new Error(workerMessage));
+              }
             }
           }
         }
@@ -245,7 +299,7 @@ async function sendWorkerCommand(
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingReqs.delete(id);
-      reject(new Error(`Local LLM worker timed out after ${timeoutMs}ms`));
+      reject(new LocalLlmTimeoutError(`Local LLM worker timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
     pendingReqs.set(id, { resolve, reject, timer });
@@ -259,9 +313,15 @@ export async function warmupLocalLlm(): Promise<boolean> {
   if (llmReady) return true;
   llmLoading = true;
   try {
-    await sendWorkerCommand({ cmd: 'warmup', modelPath }, 120_000);
-    llmReady = true;
-    return true;
+    const runWarmup = async (): Promise<boolean> => {
+      // A queued prompt may have already readied the model while we waited.
+      if (llmReady) return true;
+      await sendWorkerCommand({ cmd: 'warmup', modelPath }, 120_000);
+      llmReady = true;
+      return true;
+    };
+    // Share the GPU queue with prompts; otherwise warmup can time out behind a long inference.
+    return await enqueueLlmJob(runWarmup);
   } catch (err) {
     llmLastError = err instanceof Error ? err.message : String(err);
     console.warn('[Local LLM] Background warmup skipped:', llmLastError);
@@ -278,6 +338,8 @@ async function runStructuredJsonPrompt<T>(params: {
   maxTokens: number;
   temperature?: number;
   timeoutMs?: number;
+  /** Absolute epoch deadline, including time spent waiting in the GPU queue. */
+  deadlineMs?: number;
   probeAfterMs?: number;
   minCharsAtProbe?: number;
 }): Promise<{ data: T; modelLabel: string }> {
@@ -290,7 +352,15 @@ async function runStructuredJsonPrompt<T>(params: {
   const execute = async (): Promise<{ data: T; modelLabel: string }> => {
     llmLoading = !llmReady;
     try {
-      const timeoutMs = params.timeoutMs ?? 120_000;
+      const baseTimeoutMs = params.timeoutMs ?? 120_000;
+      if (params.deadlineMs !== undefined && params.deadlineMs <= Date.now()) {
+        throw new LocalLlmTimeoutError('ローカルAIの解析待ち時間が上限を超えました。');
+      }
+      // Queue wait must consume the same budget as inference, not add to it.
+      const timeoutMs =
+        params.deadlineMs === undefined
+          ? baseTimeoutMs
+          : Math.min(baseTimeoutMs, Math.max(1, params.deadlineMs - Date.now()));
       const res = await sendWorkerCommand(
         {
           cmd: 'prompt_json',
@@ -304,6 +374,8 @@ async function runStructuredJsonPrompt<T>(params: {
           probeAfterMs: params.probeAfterMs,
           minCharsAtProbe: params.minCharsAtProbe,
         },
+        // The worker starts its own timer after model load; keep enough grace
+        // for a cold restart without extending the normal timeout budget.
         timeoutMs + 30_000,
       );
       llmReady = true;
@@ -315,9 +387,7 @@ async function runStructuredJsonPrompt<T>(params: {
     }
   };
 
-  const job = llmQueue.then(execute, execute);
-  llmQueue = job.catch(() => undefined);
-  return job;
+  return enqueueLlmJob(execute);
 }
 
 // --- Ultra-lean, fast GBNF JSON Schemas (zero boilerplate, high intelligence density) ---
@@ -500,8 +570,16 @@ export async function analyzeExamLocally(params: {
   });
 
   if (!isLocalLlmAvailable()) {
-    return ocrPages.length > 0 ? enrichSessionWithOcrBoxes(baseSession, ocrPages) : baseSession;
+    const degraded = ocrPages.length > 0 ? enrichSessionWithOcrBoxes(baseSession, ocrPages) : baseSession;
+    return {
+      ...degraded,
+      analysisWarning:
+        'ローカルAIモデルが利用できないため、構造解析のみの簡易結果を表示しています。',
+    };
   }
+
+  const analyzeBudgetMs = getAnalyzeTimeoutMs();
+  const analyzeDeadlineMs = Date.now() + analyzeBudgetMs;
 
   const blocksSummary = baseSession.blocks.map((b) => `[${b.id}] ${b.text}`).join('\n');
   const questionsSummary = baseSession.questions
@@ -543,7 +621,8 @@ export async function analyzeExamLocally(params: {
       schema: analyzeSchema,
       maxTokens: 680,
       temperature: 0.2,
-      timeoutMs: 140_000,
+      timeoutMs: analyzeBudgetMs,
+      deadlineMs: analyzeDeadlineMs,
     });
 
     const solMap = new Map(
@@ -652,8 +731,19 @@ export async function analyzeExamLocally(params: {
 
     return ocrPages.length > 0 ? enrichSessionWithOcrBoxes(session, ocrPages) : session;
   } catch (err) {
-    console.warn('[Local LLM] analyze fallback triggered:', err instanceof Error ? err.message : err);
-    return ocrPages.length > 0 ? enrichSessionWithOcrBoxes(baseSession, ocrPages) : baseSession;
+    const reason = err instanceof Error ? err.message : String(err);
+    // Overload is actionable and must not be hidden behind a degraded session.
+    if (err instanceof LocalLlmBusyError) throw err;
+    console.warn('[Local LLM] analyze fallback triggered:', reason);
+    const degraded = ocrPages.length > 0 ? enrichSessionWithOcrBoxes(baseSession, ocrPages) : baseSession;
+    const isTimeout =
+      err instanceof LocalLlmTimeoutError || /timed out|時間内|上限を超え/.test(reason);
+    return {
+      ...degraded,
+      analysisWarning: isTimeout
+        ? 'ローカルAIの解析が時間内に完了しなかったため、構造解析のみの簡易結果を表示しています。もう一度お試しください。'
+        : 'ローカルAIの解析に失敗したため、構造解析のみの簡易結果を表示しています。もう一度お試しください。',
+    };
   }
 }
 
@@ -1022,6 +1112,7 @@ ${descCount > 0 ? `- descriptiveQuestions: 必ず${descCount}問。字数制限�
       },
     );
   } catch (err) {
+    if (err instanceof LocalLlmBusyError) throw err;
     console.warn('[Local LLM] generateExam fallback triggered:', err instanceof Error ? err.message : err);
     return buildLocalFallbackExamDraft(params);
   }
@@ -1136,6 +1227,7 @@ export async function gradeAndCommentaryLocally(params: {
       usedModel: `ローカルAI (${modelLabel})`,
     };
   } catch (err) {
+    if (err instanceof LocalLlmBusyError) throw err;
     console.warn('[Local LLM] grade fallback triggered:', err instanceof Error ? err.message : err);
     return fallback;
   }
@@ -1287,6 +1379,7 @@ export async function askTutorChatLocally(params: {
         : ['他の選択肢がダメな理由は？', '全体の論理構造を短く整理して'],
     };
   } catch (err) {
+    if (err instanceof LocalLlmBusyError) throw err;
     console.warn('[Local LLM] chat fallback triggered:', err instanceof Error ? err.message : err);
     return buildServerContextFallbackReply(params);
   }

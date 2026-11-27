@@ -1,4 +1,9 @@
-import { setActiveSpeechRate, speakCommentary, stopSpeaking } from '@/lib/speech.ts';
+import {
+  getActiveSpeechClock,
+  setActiveSpeechRate,
+  speakCommentary,
+  stopSpeaking,
+} from '@/lib/speech.ts';
 import { DEFAULT_SETTINGS } from '@/lib/storage.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -210,5 +215,74 @@ describe('commentary playback resilience', () => {
 
     spoken[1].onend?.();
     expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes the browser fallback from the requested progress instead of replaying from the start', async () => {
+    class FakeAudio implements FakeAudioElement {
+      playbackRate = 1;
+      duration = NaN;
+      currentTime = 0;
+      onloadedmetadata: (() => void) | null = null;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      play() {
+        return Promise.reject(new Error('NotAllowedError: autoplay blocked'));
+      }
+      pause() {
+        // no-op
+      }
+    }
+    Object.defineProperty(globalThis, 'Audio', {
+      value: FakeAudio,
+      configurable: true,
+      writable: true,
+    });
+
+    const spoken: MockUtterance[] = [];
+    class FakeUtterance implements MockUtterance {
+      text: string;
+      rate = 1;
+      onboundary: ((ev: { charIndex: number }) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+      value: FakeUtterance,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        speechSynthesis: {
+          cancel: () => spoken[spoken.length - 1]?.onerror?.(),
+          getVoices: () => [{ lang: 'ja-JP' }, { lang: 'en-US' }],
+          speak: (u: MockUtterance) => spoken.push(u),
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    const onStart = vi.fn();
+    const text = '第2段落冒頭の逆接「しかし」を読んで四角で囲む。ここから筆者の主張が始まるので丁寧に確認しよう。';
+    await speakCommentary(text, {
+      settings: { ...DEFAULT_SETTINGS, ttsEngine: 'huggingface_tts' },
+      startProgress: 0.45,
+      onStart,
+    });
+
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0].text.length).toBeLessThan(text.length);
+    expect(text.endsWith(spoken[0].text)).toBe(true);
+    const clock = getActiveSpeechClock();
+    expect(clock?.progress).toBeGreaterThanOrEqual(0.4);
+    expect(clock?.progress).toBeLessThan(0.55);
+    expect(onStart).toHaveBeenCalledWith(
+      'browser',
+      expect.objectContaining({ offsetSec: expect.any(Number), rate: expect.any(Number) }),
+    );
   });
 });

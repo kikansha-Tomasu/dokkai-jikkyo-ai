@@ -2,6 +2,7 @@ import {
   enhanceDocumentDataUrl,
   type DocumentEnhancePreset,
 } from '@/lib/imageEnhancer.ts';
+import { useDialogFocus } from '@/lib/useDialogFocus.ts';
 import type { PageImageData } from '@shared/types.ts';
 import {
   AlertCircle,
@@ -31,6 +32,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   onImportPages,
   onClose,
 }) => {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -188,6 +190,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
@@ -269,7 +272,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             {!cameraReady && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white">
                 {errorMsg ? (
-                  <>
+                  <div role="alert" className="flex flex-col items-center">
                     <AlertCircle className="h-9 w-9 text-[#FCA5A5]" />
                     <p className="mt-3 max-w-md text-xs leading-relaxed text-white/90">
                       {errorMsg}
@@ -282,7 +285,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                       <RotateCcw className="h-3.5 w-3.5" />
                       カメラを再試行
                     </button>
-                  </>
+                  </div>
                 ) : (
                   <p className="text-xs text-white/75">Webカメラを起動しています...</p>
                 )}

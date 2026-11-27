@@ -236,7 +236,9 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
               )}
             </div>
             {markFeedback && (
-              <span className="text-[11px] text-[#5B677A]">{markFeedback}</span>
+              <span role="status" aria-live="polite" className="text-[11px] text-[#5B677A]">
+                {markFeedback}
+              </span>
             )}
           </div>
 
@@ -358,7 +360,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                                 isSelected
                                   ? 'border-[#1D4ED8] bg-[#EFF6FF]'
                                   : isEliminated
-                                    ? 'border-[#E5E7EB] bg-[#F8FAFC] opacity-55'
+                                    ? 'border-[#E5E7EB] bg-[#F8FAFC]'
                                     : 'border-[#E5DFD3] bg-white hover:border-[#94A3B8]'
                               }`}
                             >
@@ -373,8 +375,8 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                                   className="mt-0.5 accent-[#1D4ED8]"
                                 />
                                 <span
-                                  className={`leading-relaxed text-[#1C1E21] ${
-                                    isEliminated ? 'line-through' : ''
+                                  className={`leading-relaxed ${
+                                    isEliminated ? 'line-through text-[#475569]' : 'text-[#1C1E21]'
                                   }`}
                                 >
                                   <strong className="mr-1.5">{c.label}</strong>
@@ -384,7 +386,8 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                               <button
                                 type="button"
                                 onClick={() => toggleEliminate(q.id, c.id)}
-                                title="消去法で×印を付ける"
+                                aria-label={`${q.numberLabel} 選択肢${c.label} ×消去`}
+                                aria-pressed={isEliminated}
                                 className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
                                   isEliminated
                                     ? 'border-[#64748B] bg-[#475569] text-white'
@@ -400,17 +403,21 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                     ) : (
                       <div className="mt-3">
                         <textarea
+                          id={`answer-${q.id}`}
                           rows={4}
                           value={value}
                           onChange={(e) =>
                             setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
                           }
+                          aria-label={`${q.numberLabel} ${q.prompt}の記述解答`}
+                          aria-describedby={`answer-count-${q.id}`}
+                          aria-invalid={overLimit}
                           placeholder={
                             q.maxChars
                               ? `${q.maxChars}字以内で記述してください...`
                               : 'ここに記述解答を入力してください...'
                           }
-                          className={`w-full rounded-xl border p-3 text-xs leading-relaxed text-[#1C1E21] focus:outline-none ${
+                          className={`w-full rounded-xl border p-3 text-xs leading-relaxed text-[#1C1E21] placeholder:text-[#475569] focus:outline-none ${
                             overLimit
                               ? 'border-[#DC2626] bg-[#FEF2F2]'
                               : 'border-[#D8D0C1] bg-white focus:border-[#1D4ED8]'
@@ -418,9 +425,17 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                         />
                         <div className="mt-1 flex items-center justify-between text-[11px]">
                           <span className="text-[#5B677A]">記述解答</span>
-                          <span className={overLimit ? 'font-bold text-[#DC2626]' : 'text-[#525866]'}>
+                          <span
+                            id={`answer-count-${q.id}`}
+                            className={overLimit ? 'font-bold text-[#DC2626]' : 'text-[#525866]'}
+                          >
                             {charCount}字{q.maxChars ? ` / 上限 ${q.maxChars}字` : ''}
                           </span>
+                          {overLimit && (
+                            <span role="alert" className="font-bold text-[#DC2626]">
+                              上限を超えています
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}

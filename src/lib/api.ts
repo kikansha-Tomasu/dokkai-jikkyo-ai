@@ -19,6 +19,17 @@ import type {
   Subject,
 } from '@shared/types.ts';
 
+/** Carries HTTP status through local fallbacks so overload (429) stays visible. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export interface ServerHealth {
   /** True once the async /api/health check has settled (success or failure). */
   checked?: boolean;
@@ -29,6 +40,11 @@ export interface ServerHealth {
   localAiReady?: boolean;
   localLlmAvailable?: boolean;
   localLlmLoading?: boolean;
+  /** Number of analysis jobs waiting for the single local GPU worker. */
+  localLlmQueued?: number;
+  /** Number of GPU jobs currently running (including this session's job). */
+  localLlmActive?: number;
+  localLlmError?: string | null;
   localLlmModel?: string;
   localLlmGpu?: string;
   localOcrAvailable?: boolean;
@@ -277,7 +293,7 @@ export async function askTutorChatRequest(params: {
 
     const data = (await res.json()) as Partial<TutorAnswer> & { error?: string };
     if (!res.ok || !data.reply) {
-      throw new Error(data.error || 'AI講師への質問送信に失敗しました。');
+      throw new ApiError(res.status, data.error || 'AI講師への質問送信に失敗しました。');
     }
 
     return {
@@ -288,6 +304,8 @@ export async function askTutorChatRequest(params: {
       interactionId: data.interactionId,
     };
   } catch (err) {
+    // Overload is actionable: never hide a 429 behind the offline tutor fallback.
+    if (err instanceof ApiError && err.status === 429) throw err;
     // Graceful fallback to context-aware local rule tutor if local LLM isn't loaded yet
     if (params.settings.aiProvider !== 'gemini') {
       return answerInDemoTutor(params.session, params.question, params.currentStepIndex);

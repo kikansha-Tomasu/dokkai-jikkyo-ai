@@ -34,6 +34,7 @@ import {
   generateExamLocally,
   getLocalLlmStatus,
   gradeAndCommentaryLocally,
+  LocalLlmBusyError,
   warmupLocalLlm,
 } from './localLlm.ts';
 import { isLocalOcrAvailable } from './localOcr.ts';
@@ -48,6 +49,15 @@ dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
+
+// Defense-in-depth headers for the JSON API. CSP is intentionally omitted here:
+// HTML is served by Vite, and inline styles / blob AudioWorklets / fonts would break.
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
 const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
   ? (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim())
@@ -88,6 +98,9 @@ function extractApiKey(req: express.Request): string {
 
 function formatError(err: unknown): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
+  if (err instanceof LocalLlmBusyError) {
+    return { status: 429, message: err.message };
+  }
   if (msg.includes('API key') || msg.includes('401') || msg.includes('403') || msg.includes('GEMINI_API_KEY')) {
     return { status: 401, message: msg };
   }
@@ -113,6 +126,9 @@ app.get('/api/health', (_req, res) => {
     localAiReady: llm.ready,
     localLlmAvailable: llm.available,
     localLlmLoading: llm.loading,
+    localLlmQueued: llm.queuedJobs,
+    localLlmActive: llm.activeJobs,
+    localLlmError: llm.error,
     localLlmModel: llm.modelName,
     localLlmGpu: llm.gpuDevice,
     localOcrAvailable: isLocalOcrAvailable(),

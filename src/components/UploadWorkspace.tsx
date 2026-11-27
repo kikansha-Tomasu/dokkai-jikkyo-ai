@@ -1,5 +1,5 @@
 import { CameraCaptureModal } from '@/components/CameraCaptureModal.tsx';
-import { analyzeExamRequest, type ServerHealth } from '@/lib/api.ts';
+import { analyzeExamRequest, checkServerHealth, type ServerHealth } from '@/lib/api.ts';
 import { enhanceDocumentDataUrl } from '@/lib/imageEnhancer.ts';
 import { renderImageFile } from '@/lib/imagePageRenderer.ts';
 import { createSampleExamImageSession } from '@/lib/sampleExamImage.ts';
@@ -16,7 +16,7 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface UploadWorkspaceProps {
   settings: AppSettings;
@@ -49,9 +49,20 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   const [isRenderingFiles, setIsRenderingFiles] = useState(false);
   const [isEnhancingPages, setIsEnhancingPages] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [queuedJobs, setQueuedJobs] = useState(0);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const queueTimerRef = useRef<number | null>(null);
+  const analysisCancelledRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      analysisCancelledRef.current = true;
+      if (queueTimerRef.current !== null) window.clearInterval(queueTimerRef.current);
+    },
+    [],
+  );
 
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -102,7 +113,16 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
       return;
     }
 
+    analysisCancelledRef.current = false;
     setIsAnalyzing(true);
+    const pollQueue = () => {
+      void checkServerHealth().then((h) => {
+        if (!analysisCancelledRef.current) setQueuedJobs(h.localLlmQueued ?? 0);
+      });
+    };
+    pollQueue();
+    if (queueTimerRef.current !== null) window.clearInterval(queueTimerRef.current);
+    queueTimerRef.current = window.setInterval(pollQueue, 3000);
     try {
       const { session, usedDemoFallback } = await analyzeExamRequest({
         settings,
@@ -113,16 +133,26 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
         userFocusNote: focusNote.trim() || undefined,
       });
       if (usedDemoFallback && !settings.preferDemoMode) {
+        if (analysisCancelledRef.current) return;
         setErrorMsg(
           'サーバーに接続できないため解析できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
         );
         return;
       }
+      if (analysisCancelledRef.current) return;
       onSessionReady(session);
     } catch (err) {
+      if (analysisCancelledRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'AI解析中にエラーが発生しました。');
     } finally {
-      setIsAnalyzing(false);
+      if (queueTimerRef.current !== null) {
+        window.clearInterval(queueTimerRef.current);
+        queueTimerRef.current = null;
+      }
+      if (!analysisCancelledRef.current) {
+        setQueuedJobs(0);
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -357,7 +387,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 placeholder="ここに現代文・古文・漢文・英語の本文と設問をそのまま貼り付けてください..."
-                className="w-full rounded-2xl border border-[#D8D0C1] bg-[#FAF8F3] p-4 text-sm leading-relaxed text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                className="w-full rounded-2xl border border-[#D8D0C1] bg-[#FAF8F3] p-4 text-sm leading-relaxed text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
               />
             </div>
           )}
@@ -370,7 +400,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             value={focusNote}
             onChange={(e) => setFocusNote(e.target.value)}
             placeholder="要望メモ（任意）"
-            className="flex-1 rounded-xl border border-[#DFD8CA] bg-[#FAF8F4] px-3.5 py-2.5 text-xs text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+            className="flex-1 rounded-xl border border-[#DFD8CA] bg-[#FAF8F4] px-3.5 py-2.5 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
 
           <button
@@ -382,7 +412,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             {isAnalyzing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                解析中...
+                解析中...{queuedJobs > 0 ? `（待ち ${queuedJobs} 件）` : ''}
               </>
             ) : (
               <>
@@ -392,6 +422,12 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             )}
           </button>
         </div>
+
+        {isAnalyzing && queuedJobs > 0 && (
+          <p role="status" className="mt-2 text-xs text-[#5B677A]">
+            ローカルAIが他の解析を処理中です。順番に開始します。
+          </p>
+        )}
 
         {errorMsg && (
           <div

@@ -267,6 +267,8 @@ export interface ExamSession {
   chatHistory?: ChatMessage[];
   lastChatInteractionId?: string;
   usedModel?: string;
+  /** Set when local AI was unavailable, timed out or failed; only deterministic analysis is available. */
+  analysisWarning?: string;
 }
 
 export interface GeneratedExamDraft {

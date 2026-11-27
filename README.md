@@ -53,7 +53,20 @@ npm run dev
 - `npm run dev` — フロントエンド（Vite）＋バックエンド（Express）を同時起動
 - `npm run build` — TypeScript型チェック＋本番ビルド
 - `npm test` — Vitest 単体テスト実行
-- `npm run test:e2e` — ヘッドレス Edge でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` と `E2E_BASE_URL=http://localhost:5173` を設定。Edge の場所は `EDGE_PATH` で変更可）
+- `npm run test:e2e` — ヘッドレス Edge でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` と `E2E_BASE_URL=http://localhost:5173` を設定。Edge の場所は `EDGE_PATH` で変更可。Edge がない環境では `npx playwright-core install chromium` が必要）
+- `npm run test:e2e:firefox` / `npm run test:e2e:webkit` — 同じシナリオを Firefox / WebKit で実行（`npx playwright-core install firefox webkit` でブラウザを事前インストール。`E2E_BROWSER=firefox|webkit` でも切替可）
+
+### ローカルLLMの解析タイムアウト
+
+ローカルLLM（`Qwen2.5-7B-Instruct`）の解析待ち時間（キュー待ちを含む）は `LOCAL_LLM_ANALYZE_TIMEOUT_MS` で変更できます（既定 140000ms。1000 未満は既定値、600000 超は 600000 に丸められます）。GPUが遅い環境でタイムアウトする場合にのみ大きくしてください。時間内に完了しなかった場合や解析に失敗した場合は構造解析のみの簡易結果を返し、画面に警告バナーを表示します（モデル未搭載時も警告します）。ローカルLLMを使う各エンドポイントで待ちジョブが8件を超えた場合は 429 を返します。
+
+```bash
+LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
+```
+
+### CI
+
+`.github/workflows/ci.yml` で `npm ci` → 型チェック＋本番ビルド → 単体テスト → `npm audit --audit-level=high` → Chromium E2E（axe 含む）を push / PR ごとに実行します。
 
 ### 本番環境での CORS 設定
 

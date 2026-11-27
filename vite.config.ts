@@ -18,21 +18,41 @@ function cleanStaleBuildAssets(): Plugin {
     apply: 'build',
     writeBundle(_options, bundle) {
       const emitted = new Set(Object.keys(bundle).map((name) => path.basename(name)));
-      const assetsDir = path.resolve(__dirname, 'dist/assets');
-      if (!fs.existsSync(assetsDir)) return;
-      for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
-        if (!entry.isFile() || emitted.has(entry.name) || !HASHED_ASSET.test(entry.name)) continue;
-        try {
-          fs.unlinkSync(path.join(assetsDir, entry.name));
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-            console.warn(`[clean-stale-build-assets] could not remove ${entry.name}:`, err);
+      const distDir = path.resolve(__dirname, 'dist');
+      if (!fs.existsSync(distDir)) return;
+      const visit = (dir: string) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const fullPath = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            visit(fullPath);
+          } else if (
+            entry.isFile() &&
+            !emitted.has(entry.name) &&
+            HASHED_ASSET.test(entry.name)
+          ) {
+            try {
+              fs.unlinkSync(fullPath);
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+                console.warn(`[clean-stale-build-assets] could not remove ${entry.name}:`, err);
+              }
+            }
           }
         }
-      }
+      };
+      visit(distDir);
     },
   };
 }
+
+// Defense-in-depth for the dev/preview servers, aligned with server/index.ts.
+// CSP is intentionally omitted here because it would break Vite HMR, inline
+// styles and injected a11y test scripts.
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), cleanStaleBuildAssets()],
@@ -43,13 +63,18 @@ export default defineConfig({
     },
   },
   server: {
+    host: '127.0.0.1',
     port: 5173,
+    headers: securityHeaders,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,
       },
     },
+  },
+  preview: {
+    headers: securityHeaders,
   },
   build: {
     // The plugin above cleans generated assets individually (recursive cleanup

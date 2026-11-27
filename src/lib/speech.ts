@@ -475,30 +475,60 @@ export function prefetchCommentaryAudio(
   });
 }
 
+/** Shared resume calculation so every speech engine starts from the same position. */
+function resolveBrowserSpeechResume(
+  text: string,
+  options: Pick<SpeakCommentaryOptions, 'startProgress' | 'startOffsetSec'>,
+): { estDur: number; reqProg: number; sliceIdx: number; resumedText: string } {
+  const estDur = Math.max(1.8, text.length * 0.14);
+  const reqProg =
+    typeof options.startProgress === 'number'
+      ? Math.max(0, Math.min(0.92, options.startProgress))
+      : typeof options.startOffsetSec === 'number'
+        ? Math.max(0, Math.min(0.92, options.startOffsetSec / estDur))
+        : 0;
+  const sliceIdx =
+    reqProg > 0.05 ? snapBrowserResumeCharIndex(text, Math.floor(text.length * reqProg)) : 0;
+  return {
+    estDur,
+    reqProg,
+    sliceIdx,
+    resumedText: sliceIdx > 0 ? text.slice(sliceIdx).trim() || text : text,
+  };
+}
+
 /** Start browser Web Speech as a fallback while keeping the live animation clock attached. */
 function startBrowserFallback(
   gen: number,
   text: string,
   rate: number,
+  options: SpeakCommentaryOptions,
   onEnd?: () => void,
 ): void {
   if (gen !== speechGeneration) return;
+  const { estDur, reqProg, sliceIdx, resumedText } = resolveBrowserSpeechResume(text, options);
   const browserTrack: ActiveSpeechTrack = {
     gen,
     kind: 'browser',
-    durationSec: Math.max(1.0, text.length * 0.14),
-    baseOffsetSec: 0,
+    durationSec: estDur,
+    baseOffsetSec: reqProg * estDur,
     startedAtSec: typeof performance !== 'undefined' ? performance.now() / 1000 : Date.now() / 1000,
     playbackRate: Math.max(0.5, Math.min(2.2, rate)),
     browserText: text,
-    browserCharOffset: 0,
+    browserCharOffset: sliceIdx,
     browserUtteranceToken: 1,
     browserOnEnd: () => {
       if (gen === speechGeneration) onEnd?.();
     },
   };
   activeSpeechTrack = browserTrack;
-  speakWithBrowserSpeech(text, {
+  options.onStart?.('browser', {
+    durationSec: estDur,
+    offsetSec: reqProg * estDur,
+    audioCtxState: 'browser_speech',
+    rate: browserTrack.playbackRate,
+  });
+  speakWithBrowserSpeech(resumedText, {
     rate: browserTrack.playbackRate,
     isCurrent: () =>
       gen === speechGeneration &&
@@ -506,7 +536,7 @@ function startBrowserFallback(
       browserTrack.browserUtteranceToken === 1,
     onCharBoundary: (offset) => {
       if (activeSpeechTrack === browserTrack && browserTrack.browserUtteranceToken === 1) {
-        browserTrack.browserCharOffset = Math.min(text.length, offset);
+        browserTrack.browserCharOffset = Math.min(text.length, sliceIdx + offset);
       }
     },
     onEnd: () => {
@@ -523,11 +553,7 @@ function reportAssetPlaybackFailure(
   gen: number,
   text: string,
   rate: number,
-  options: {
-    disableBrowserFallback?: boolean;
-    onError?: (message: string) => void;
-    onEnd?: () => void;
-  },
+  options: SpeakCommentaryOptions,
   err: unknown,
 ): void {
   if (gen !== speechGeneration) return;
@@ -536,7 +562,7 @@ function reportAssetPlaybackFailure(
   if (options.disableBrowserFallback) {
     options.onEnd?.();
   } else {
-    startBrowserFallback(gen, text, rate, options.onEnd);
+    startBrowserFallback(gen, text, rate, options, options.onEnd);
   }
 }
 
@@ -546,30 +572,32 @@ function reportAssetPlaybackFailure(
  * 2. Optional: Gemini 3.8 Flash TTS when selected & connected
  * 3. Fallback: Bilingual browser Web Speech API
  */
+export interface SpeakCommentaryOptions {
+  rate?: number;
+  /** Dynamic speed getter consulted when audio finishes loading/decoding */
+  getRate?: () => number;
+  /** Resume from exact normalized progress [0..1] within the audio track */
+  startProgress?: number;
+  /** Resume from exact offset in seconds within the audio track */
+  startOffsetSec?: number;
+  settings?: AppSettings;
+  health?: ServerHealth;
+  style?: string;
+  phase?: StepPhase;
+  disableBrowserFallback?: boolean;
+  onLoadingChange?: (loading: boolean) => void;
+  onAudioLevel?: (level: number) => void;
+  onStart?: (
+    engineUsed: 'huggingface_tts' | 'gemini_tts' | 'browser',
+    info?: SpeechStartTelemetry,
+  ) => void;
+  onEnd?: () => void;
+  onError?: (message: string) => void;
+}
+
 export async function speakCommentary(
   text: string,
-  options: {
-    rate?: number;
-    /** Dynamic speed getter consulted when audio finishes loading/decoding */
-    getRate?: () => number;
-    /** Resume from exact normalized progress [0..1] within the audio track */
-    startProgress?: number;
-    /** Resume from exact offset in seconds within the audio track */
-    startOffsetSec?: number;
-    settings?: AppSettings;
-    health?: ServerHealth;
-    style?: string;
-    phase?: StepPhase;
-    disableBrowserFallback?: boolean;
-    onLoadingChange?: (loading: boolean) => void;
-    onAudioLevel?: (level: number) => void;
-    onStart?: (
-      engineUsed: 'huggingface_tts' | 'gemini_tts' | 'browser',
-      info?: SpeechStartTelemetry,
-    ) => void;
-    onEnd?: () => void;
-    onError?: (message: string) => void;
-  } = {},
+  options: SpeakCommentaryOptions = {},
 ): Promise<void> {
   const clean = text.trim();
   if (!clean) {
@@ -736,7 +764,7 @@ export async function speakCommentary(
         options.onError?.('音声の再生に失敗しました。ブラウザの音声再生許可を確認してください。');
         options.onEnd?.();
       } else {
-        startBrowserFallback(gen, clean, htmlRate, options.onEnd);
+        startBrowserFallback(gen, clean, htmlRate, options, options.onEnd);
       }
     };
     audio.onerror = handlePlaybackFailure;
@@ -841,15 +869,7 @@ export async function speakCommentary(
   }
 
   if (gen !== speechGeneration) return;
-  const estDur = Math.max(1.8, clean.length * 0.14);
-  const reqProg =
-    typeof options.startProgress === 'number'
-      ? Math.max(0, Math.min(0.92, options.startProgress))
-      : typeof options.startOffsetSec === 'number'
-        ? Math.max(0, Math.min(0.92, options.startOffsetSec / estDur))
-        : 0;
-  const sliceIdx = reqProg > 0.05 ? snapBrowserResumeCharIndex(clean, Math.floor(clean.length * reqProg)) : 0;
-  const resumedText = sliceIdx > 0 ? clean.slice(sliceIdx).trim() || clean : clean;
+  const { estDur, reqProg, sliceIdx, resumedText } = resolveBrowserSpeechResume(clean, options);
   const browserRate = readLiveRate();
   const browserTrack: ActiveSpeechTrack = {
     gen,

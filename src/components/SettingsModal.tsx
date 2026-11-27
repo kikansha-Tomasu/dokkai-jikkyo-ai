@@ -1,5 +1,6 @@
 import { warmupHuggingFaceVoice, type ServerHealth } from '@/lib/api.ts';
 import { speakCommentary, stopSpeaking } from '@/lib/speech.ts';
+import { useDialogFocus } from '@/lib/useDialogFocus.ts';
 import type {
   AppSettings,
   GeminiLiveModelId,
@@ -65,6 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [showKey, setShowKey] = useState(false);
   const [voicePreviewState, setVoicePreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
@@ -121,6 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
@@ -187,6 +190,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ? `${health.localLlmModel}${health.localLlmGpu ? ` / ${health.localLlmGpu}` : ''} + RapidOCR`
                       : '解析・OCR・作問・採点・質問チャットをAPIキーなしで実行'}
                   </div>
+                  {health.localLlmError && (
+                    <div role="alert" className="mt-1 text-[11px] text-[#991B1B]">
+                      {health.localLlmError}
+                    </div>
+                  )}
                 </div>
               </label>
 
@@ -247,7 +255,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
                     placeholder="AIzaSy..."
                     autoComplete="off"
-                    className="w-full rounded-xl border border-[#D8D0C1] bg-white py-2 pl-3 pr-10 text-xs text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none"
+                    className="w-full rounded-xl border border-[#D8D0C1] bg-white py-2 pl-3 pr-10 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:outline-none"
                   />
                   <button
                     type="button"

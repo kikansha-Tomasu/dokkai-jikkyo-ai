@@ -138,6 +138,11 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
             <Filter className="h-3.5 w-3.5 text-[#1C1E21]" />
             表示フィルタ
           </h3>
+          <span role="status" className="sr-only">
+            {highlightedAnnotationIds.size > 0
+              ? `${highlightedAnnotationIds.size}件の根拠マークを強調中`
+              : ''}
+          </span>
           {highlightedAnnotationIds.size > 0 && (
             <button
               type="button"
@@ -343,6 +348,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onHighlightEvidence(linkedIds)}
+                      aria-label={`${q.numberLabel} の本文の根拠マークを強調`}
                       className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
                     >
                       本文の根拠マークを強調
@@ -352,6 +358,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onJumpToQuestionStep(q.id)}
+                      aria-label={`${q.numberLabel} この設問の実況過程を見る`}
                       className="inline-flex items-center gap-1 rounded-lg border border-[#E5DFD3] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1C1E21] hover:bg-[#F6F3EC]"
                     >
                       <Play className="h-3 w-3" />
@@ -378,8 +385,9 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
               type="text"
               value={noteInput}
               onChange={(e) => setNoteInput(e.target.value)}
+              aria-label="復習メモ"
               placeholder="復習メモを入力..."
-              className="min-w-0 flex-1 rounded-xl border border-[#D8D0C1] bg-[#FAF8F4] px-3 py-2 text-xs text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-[#D8D0C1] bg-[#FAF8F4] px-3 py-2 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
@@ -404,7 +412,7 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                       type="button"
                       onClick={() => onDeleteStudyNote(n.id)}
                       className="no-print shrink-0 rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
-                      aria-label="メモを削除"
+                      aria-label={`復習メモ「${n.text}」を削除`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

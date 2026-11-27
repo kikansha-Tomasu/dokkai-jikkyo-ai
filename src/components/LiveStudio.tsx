@@ -540,6 +540,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       ) {
         return;
       }
+      if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       if (viewMode !== 'process' || dockTab !== 'commentary') return;
       if (e.code === 'Space') {
         e.preventDefault();
@@ -725,6 +726,14 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-12 pt-4 sm:px-6">
+      {session.analysisWarning && (
+        <div
+          role="status"
+          className="no-print mb-3 rounded-lg border border-[#D6A64A] bg-[#FFF6DF] px-4 py-2 text-[13px] text-[#6B4E10]"
+        >
+          {session.analysisWarning}
+        </div>
+      )}
       {/* Print-only Handout Header */}
       <div className="print-only mb-4 border-b-2 border-[#1C1E21] pb-2">
         <div className="flex items-baseline justify-between">
@@ -766,13 +775,32 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
           <div
             role="tablist"
             aria-label="表示モード切替"
+            onKeyDown={(e) => {
+              const next =
+                e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'End'
+                  ? 'result'
+                  : e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Home'
+                    ? 'process'
+                    : null;
+              if (!next) return;
+              e.preventDefault();
+              setDockTab('commentary');
+              setViewMode(next);
+              document.getElementById(`view-mode-tab-${next}`)?.focus();
+            }}
             className="inline-flex rounded-xl border border-[#DFD8CA] bg-[#F4F0E8] p-1"
           >
             <button
               type="button"
+              id="view-mode-tab-process"
               role="tab"
               aria-selected={viewMode === 'process'}
-              onClick={() => setViewMode('process')}
+              aria-controls={dockTab === 'chat' ? undefined : 'view-mode-panel'}
+              tabIndex={viewMode === 'process' ? 0 : -1}
+              onClick={() => {
+                setDockTab('commentary');
+                setViewMode('process');
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 viewMode === 'process'
                   ? 'bg-[#1C1E21] text-white shadow-xs'
@@ -784,9 +812,15 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
             </button>
             <button
               type="button"
+              id="view-mode-tab-result"
               role="tab"
               aria-selected={viewMode === 'result'}
-              onClick={() => setViewMode('result')}
+              aria-controls={dockTab === 'chat' ? undefined : 'view-mode-panel'}
+              tabIndex={viewMode === 'result' ? 0 : -1}
+              onClick={() => {
+                setDockTab('commentary');
+                setViewMode('result');
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 viewMode === 'result'
                   ? 'bg-[#C92A2A] text-white shadow-xs'
@@ -1016,12 +1050,21 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
           )}
         </div>
 
-        <div className="xl:sticky xl:top-20">
+        <div
+          id="view-mode-panel"
+          role={dockTab === 'chat' ? undefined : 'tabpanel'}
+          aria-labelledby={dockTab === 'chat' ? undefined : `view-mode-tab-${viewMode}`}
+          className="xl:sticky xl:top-20"
+        >
           {/* Right Dock Switcher: 実況・解説 vs AI講師に質問（チャット＆音声会話） */}
-          <div className="no-print mb-3 grid grid-cols-2 gap-1 rounded-xl border border-[#DFD8CA] bg-[#EFEAE0] p-1">
+          <div
+            data-testid="dock-switcher"
+            className="no-print mb-3 grid grid-cols-2 gap-1 rounded-xl border border-[#DFD8CA] bg-[#EFEAE0] p-1"
+          >
             <button
               type="button"
               onClick={() => setDockTab('commentary')}
+              aria-pressed={dockTab === 'commentary'}
               className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
                 dockTab === 'commentary'
                   ? 'bg-white text-[#1C1E21] shadow-xs'
@@ -1059,6 +1102,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 setIsPlaying(false);
                 setDockTab('chat');
               }}
+              aria-pressed={dockTab === 'chat'}
               className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
                 dockTab === 'chat'
                   ? 'bg-[#1C1E21] text-white shadow-xs'

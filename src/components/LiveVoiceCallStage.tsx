@@ -186,6 +186,7 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
 
   return (
     <div
+      role="region"
       aria-label="リアルタイム音声通話パネル"
       className="mx-3 mt-3 rounded-2xl border border-[#2D333D] bg-gradient-to-br from-[#181B20] via-[#1F242D] to-[#161920] p-3.5 text-white shadow-md"
     >
@@ -241,7 +242,11 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-1.5 text-[11px] font-bold leading-snug text-white">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-1.5 text-[11px] font-bold leading-snug text-white"
+          >
             {isSpeaking ? (
               <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#60A5FA]" />
             ) : (
@@ -251,7 +256,7 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
           </div>
 
           {(userInterim || aiInterim) && (
-            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-white/80">
+            <p aria-live="off" className="mt-1 line-clamp-2 text-[11px] leading-snug text-white/80">
               {aiInterim ? `講師: ${aiInterim}` : `あなた: ${userInterim}`}
             </p>
           )}
@@ -274,13 +279,13 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
       </div>
 
       {liveNotice && (
-        <p className="mt-2 rounded-lg bg-white/10 px-2.5 py-1 text-[10px] text-white/80">
+        <p role="status" className="mt-2 rounded-lg bg-white/10 px-2.5 py-1 text-[10px] text-white/80">
           {liveNotice}
         </p>
       )}
 
       {cameraNotice && (
-        <p className="mt-2 rounded-lg bg-[#7F1D1D]/50 px-2.5 py-1 text-[10px] text-[#FECACA]">
+        <p role="alert" className="mt-2 rounded-lg bg-[#7F1D1D]/50 px-2.5 py-1 text-[10px] text-[#FECACA]">
           {cameraNotice}
         </p>
       )}
@@ -292,6 +297,8 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
             type="button"
             onClick={onToggleMute}
             disabled={isConnecting}
+            aria-label="マイクをミュート"
+            aria-pressed={isMuted}
             className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
               isMuted
                 ? 'bg-[#F59E0B] text-[#1C1E21]'
@@ -299,7 +306,7 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
             }`}
           >
             {isMuted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-            {isMuted ? '解除' : 'ミュート'}
+            ミュート
           </button>
 
           {mode === 'local_live' && isCapturingSpeech && onFlushUtterance && (
@@ -328,7 +335,7 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
               title="手元の問題集やノートをWebカメラで共有しながら通話します"
             >
               {cameraOn ? <CameraOff className="h-3.5 w-3.5" /> : <Camera className="h-3.5 w-3.5" />}
-              {cameraOn ? 'カメラ停止' : 'カメラ共有'}
+              カメラ共有
             </button>
           )}
 

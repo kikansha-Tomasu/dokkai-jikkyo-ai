@@ -39,7 +39,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       }
 
       return (
-        <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-8 text-center">
+        <div
+          role="alert"
+          className="flex min-h-[400px] flex-col items-center justify-center gap-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-8 text-center"
+        >
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FEE2E2] text-[#B91C1C]">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -62,7 +65,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               ページを再読み込みするか、以下のボタンで再試行してください。
             </p>
             {this.state.error && (
-              <p className="mt-2 max-w-md truncate text-[10px] text-[#991B1B]/70">
+              <p className="mt-2 max-w-md truncate text-[10px] text-[#7F1D1D]">
                 {this.state.error.message}
               </p>
             )}

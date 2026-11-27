@@ -331,7 +331,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
               placeholder="テーマ自由入力（空欄でおまかせ）"
-              className="w-full rounded-xl border border-[#D8D0C1] bg-[#FAF8F4] px-3.5 py-2 text-xs text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-[#D8D0C1] bg-[#FAF8F4] px-3.5 py-2 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
             />
           </div>
         </div>

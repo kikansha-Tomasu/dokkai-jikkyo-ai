@@ -252,6 +252,8 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
                   key={spd}
                   type="button"
                   onClick={() => onSpeedChange(spd)}
+                  aria-pressed={playbackSpeed === spd}
+                  aria-label={`再生速度 ${spd}x`}
                   className={`rounded-md px-1.5 py-1 text-[11px] font-bold transition ${
                     playbackSpeed === spd
                       ? 'bg-white text-[#1C1E21] shadow-xs'

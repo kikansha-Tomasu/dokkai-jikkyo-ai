@@ -1,8 +1,12 @@
-import { chromium } from 'playwright-core';
+import { chromium, firefox, webkit } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const baseUrl = process.env.E2E_BASE_URL || 'http://127.0.0.1:5173';
+const browserArg = process.argv.find((arg) => arg.startsWith('--browser='));
+const browserName = browserArg?.slice('--browser='.length) || process.env.E2E_BROWSER || 'chromium';
+const browserType =
+  browserName === 'firefox' ? firefox : browserName === 'webkit' ? webkit : chromium;
 const edgePath =
   process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const artifactsDir = path.resolve('artifacts');
@@ -38,10 +42,15 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-const browser = await chromium.launch({
-  executablePath: edgePath,
+const useEdge = browserName === 'chromium' && fs.existsSync(edgePath);
+const browser = await browserType.launch({
   headless: true,
-  args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  ...(browserName === 'chromium'
+    ? {
+        ...(useEdge ? { executablePath: edgePath } : {}),
+        args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      }
+    : {}),
 });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP' });
 const page = await context.newPage();
@@ -51,10 +60,11 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') pageErrors.push(`console: ${msg.text()}`);
 });
 
-async function runAxe(label) {
+async function runAxe(label, selector) {
   await page.addScriptTag({ path: axePath });
-  const violations = await page.evaluate(async () => {
-    const result = await window.axe.run(document, {
+  const violations = await page.evaluate(async (scopeSelector) => {
+    const root = scopeSelector ? document.querySelector(scopeSelector) : document;
+    const result = await window.axe.run(root ?? document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
     });
     return result.violations.map((v) => ({
@@ -66,12 +76,35 @@ async function runAxe(label) {
         summary: n.failureSummary?.replace(/\s+/g, ' ').slice(0, 250),
       })),
     }));
-  });
+  }, selector);
   const blocking = violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
   check(
     `axe WCAG 2.1 AA (${label})`,
     blocking.length === 0,
     blocking.length ? JSON.stringify(blocking) : `${violations.length} minor violations`,
+  );
+}
+
+const DIALOG_FOCUSABLE =
+  'button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+async function dialogEdge(which, action) {
+  return page.evaluate(
+    ({ selector, edge, doFocus }) => {
+      const dialog = document.querySelector('[role="dialog"]');
+      if (!dialog) return false;
+      const items = Array.from(dialog.querySelectorAll(selector)).filter(
+        (el) => el.tabIndex >= 0 && el.getClientRects().length > 0,
+      );
+      if (items.length === 0) return false;
+      const target = edge === 'first' ? items[0] : items[items.length - 1];
+      if (doFocus) {
+        target.focus();
+        return true;
+      }
+      return document.activeElement === target;
+    },
+    { selector: DIALOG_FOCUSABLE, edge: which, doFocus: action === 'focus' },
   );
 }
 
@@ -83,10 +116,36 @@ try {
 
   // Demo mode must be explicitly enabled before sample analysis is allowed.
   await page.getByRole('button', { name: 'AI・音声設定' }).click();
+  await page.getByRole('dialog').waitFor();
+  await runAxe('settings modal');
   await page.locator('label').filter({ hasText: 'デモモード' }).locator('input').check();
   await page.getByRole('button', { name: '設定を保存' }).click();
   await page.getByRole('button', { name: '設定を保存' }).waitFor({ state: 'hidden' });
   check('explicit demo-mode opt-in', true);
+
+  // Modal keyboard support: focus stays inside, wraps at both ends, Escape restores focus.
+  const cameraTrigger = page.getByRole('button', { name: 'カメラ撮影' });
+  await cameraTrigger.click();
+  await page.getByRole('dialog').waitFor();
+  await runAxe('camera modal');
+  await page.keyboard.press('Tab');
+  const focusInsideDialog = await page.evaluate(() =>
+    Boolean(document.activeElement?.closest('[role="dialog"]')),
+  );
+  check('dialog focus trap', focusInsideDialog);
+  await dialogEdge('last', 'focus');
+  await page.keyboard.press('Tab');
+  check('dialog Tab wraps to first', await dialogEdge('first', 'check'));
+  await dialogEdge('first', 'focus');
+  await page.keyboard.press('Shift+Tab');
+  check('dialog Shift+Tab wraps to last', await dialogEdge('last', 'check'));
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  check('dialog Escape close', true);
+  const focusRestored = await page.evaluate(() =>
+    Boolean(document.activeElement?.textContent?.includes('カメラ撮影')),
+  );
+  check('dialog focus restore', focusRestored);
 
   // File upload path uses lazily loaded PDF.js/image rendering; verify it still works.
   const tinyPng = Buffer.from(
@@ -119,8 +178,34 @@ try {
   await page.getByRole('button', { name: '実況を開始' }).click();
   await page.getByRole('heading', { level: 1 }).first().waitFor({ timeout: 20000 });
   check('text analysis → live studio', true);
-  await page.screenshot({ path: path.join(artifactsDir, '01-live-studio.png'), fullPage: true });
+  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-01-live-studio.png`), fullPage: true });
   await runAxe('live studio');
+
+  // View-mode tabs must be reachable with arrow keys, not only a pointer.
+  await page.getByRole('tab', { name: '過程モード' }).focus();
+  await page.keyboard.press('ArrowRight');
+  const resultTabSelected = await page
+    .getByRole('tab', { name: '結果モード' })
+    .getAttribute('aria-selected');
+  check('arrow-key tab navigation', resultTabSelected === 'true', String(resultTabSelected));
+  await runAxe('result summary');
+  check(
+    'result panel semantics',
+    (await page.getByRole('textbox', { name: '復習メモ' }).count()) > 0,
+  );
+  await page.getByRole('tab', { name: '過程モード' }).focus();
+  await page.keyboard.press('ArrowLeft');
+
+  // Tutor chat is an announced log with a labelled input.
+  const dockSwitcher = page.getByTestId('dock-switcher');
+  await dockSwitcher.getByRole('button', { name: /質問/ }).click();
+  await page.getByRole('log', { name: 'AI講師との会話' }).waitFor({ timeout: 10000 });
+  await runAxe('tutor chat');
+  check(
+    'tutor chat input label',
+    (await page.getByRole('textbox', { name: 'AI講師への質問を入力' }).count()) > 0,
+  );
+  await dockSwitcher.getByRole('button').first().click();
 
   // Playback controls must respond without crashing the app.
   await page.getByRole('button', { name: /Space/ }).click();
@@ -140,8 +225,13 @@ try {
   const openButtons = page.getByRole('button', { name: '実況を開く' });
   const sessionCount = await openButtons.count();
   check('history contains both sessions', sessionCount >= 2, `${sessionCount} sessions`);
-  await page.screenshot({ path: path.join(artifactsDir, '02-history.png'), fullPage: true });
+  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-02-history.png`), fullPage: true });
   await runAxe('history');
+  await runAxe('weakness dashboard', 'section[aria-label="弱点テクニック分析ダッシュボード"]');
+  check(
+    'weakness scorebar semantics',
+    (await page.getByRole('progressbar').count()) > 0,
+  );
   await openButtons.first().click();
   await page.getByRole('heading', { level: 1 }).first().waitFor({ timeout: 10000 });
   check('history session reopens', true);
@@ -149,8 +239,22 @@ try {
   // Generate workspace (AI作問) is the third main tab.
   await page.getByRole('button', { name: '戻る' }).click();
   await page.getByRole('button', { name: 'AI作問' }).click();
-  await page.getByText('難易度').first().waitFor({ timeout: 10000 }).catch(() => {});
+  await page.getByText('難易度').first().waitFor({ timeout: 10000 });
   await runAxe('generate');
+
+  // AI作問 → ExamSolver (demo mode makes this deterministic offline).
+  await page.getByRole('button', { name: '共通テスト', exact: true }).click();
+  await page.getByRole('button', { name: '問題を作成' }).click();
+  await page.getByRole('button', { name: '採点・解説へ' }).waitFor({ timeout: 60000 });
+  await runAxe('exam solver');
+
+  // Escape must close settings even when focus is on a native <select>.
+  await page.getByRole('button', { name: 'AI・音声設定' }).click();
+  await page.getByRole('dialog').waitFor();
+  await page.getByRole('dialog').locator('select').first().focus();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  check('settings Escape from select', true);
 
   // Keyboard-only tab navigation still reaches primary controls.
   await page.keyboard.press('Tab');
@@ -160,7 +264,7 @@ try {
   check('no uncaught browser errors', pageErrors.length === 0, pageErrors.join(' | '));
 } catch (err) {
   check('E2E flow completed', false, err instanceof Error ? err.message : String(err));
-  await page.screenshot({ path: path.join(artifactsDir, 'failure.png'), fullPage: true }).catch(() => {});
+  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-failure.png`), fullPage: true }).catch(() => {});
 } finally {
   await browser.close();
 }

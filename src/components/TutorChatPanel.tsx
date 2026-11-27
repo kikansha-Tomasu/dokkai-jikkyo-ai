@@ -588,7 +588,13 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
       )}
 
       {/* Scrollable Chat History */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="AI講師との会話"
+        className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5"
+      >
         {messages.length === 0 ? (
           <div className="flex flex-col gap-1.5">
             {starterSuggestions.map((s) => (
@@ -698,7 +704,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#DC2626]" />
-            <span className="truncate font-semibold">
+            <span role="status" className="truncate font-semibold">
               {interimTranscript
                 ? `聞き取り中: 「${interimTranscript}」`
                 : 'マイクで話しかけてください...（話し終えると自動送信）'}
@@ -745,7 +751,8 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
                     : 'マイクで音声質問する'
                   : 'このブラウザは音声認識に未対応です'
               }
-              aria-label={isListening ? '音声入力を停止' : 'マイクで音声質問する'}
+              aria-label="マイクで音声質問する"
+              aria-pressed={isListening}
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
                 isListening
                   ? 'border-[#DC2626] bg-[#DC2626] text-white shadow-sm'
@@ -762,13 +769,14 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            aria-label="AI講師への質問を入力"
             placeholder={
               liveCallMode !== 'off'
                 ? '通話中でもテキストで追質問できます...'
                 : '例：問1の③がダメな理由は？ / なぜここに線を引く？'
             }
             disabled={isSending}
-            className="h-10 min-w-0 flex-1 rounded-xl border border-[#D8D0C1] bg-white px-3 text-xs text-[#1C1E21] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[#D8D0C1] bg-white px-3 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:outline-none"
           />
 
           <button

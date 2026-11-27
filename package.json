@@ -14,7 +14,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/e2e-smoke.mjs"
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "test:e2e:firefox": "node scripts/e2e-smoke.mjs --browser=firefox",
+    "test:e2e:webkit": "node scripts/e2e-smoke.mjs --browser=webkit"
   },
   "dependencies": {
     "@google/genai": "^3.2.0",
