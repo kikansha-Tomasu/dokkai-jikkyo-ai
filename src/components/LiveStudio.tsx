@@ -874,7 +874,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                   aria-label="読解視線の速度プリセット"
                   value={pacePreset}
                   onChange={(e) => setPacePreset(e.target.value as ReadingPacePreset)}
-                  className="border-l border-[#E5DFD3] bg-white px-2 py-1.5 text-[11px] font-bold text-[#1E3A8A] focus:outline-none"
+                  className="border-l border-[#E5DFD3] bg-white px-2 py-1.5 text-[11px] font-bold text-[#1E3A8A] focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
                 >
                   <option value="average">
                     人間平均（{formatReadingPaceLabel(session.subject, 'average')}）
@@ -893,7 +893,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                   aria-label="読了後にペンを引く速度とタメ"
                   value={pencilTempo}
                   onChange={(e) => setPencilTempo(e.target.value as PencilTempoPreset)}
-                  className="border-l border-[#E5DFD3] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1E21] focus:outline-none"
+                  className="border-l border-[#E5DFD3] bg-white px-2 py-1.5 text-[11px] font-semibold text-[#1C1E21] focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
                   title="語句を読み終えた後の認識のタメ（間）と、ペンで線を引く速度を調整します"
                 >
                   {Object.values(PENCIL_TEMPO_PRESETS).map((p) => (

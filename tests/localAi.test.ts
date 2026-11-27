@@ -35,6 +35,16 @@ describe('API-free Local AI routing', () => {
     expect(shouldUseLiveApi(DEFAULT_SETTINGS, localServerHealth)).toBe(false);
   });
 
+  it('attempts the real server while the health check is still pending', () => {
+    const pendingHealth: ServerHealth = {
+      checked: false,
+      ok: false,
+      hasServerApiKey: false,
+      defaultModel: 'gemini-4-hydrogen',
+    };
+    expect(shouldUseServerAi(DEFAULT_SETTINGS, pendingHealth)).toBe(true);
+  });
+
   it('only enables Gemini cloud mode when explicitly selected with an API key', () => {
     const geminiNoKey = { ...DEFAULT_SETTINGS, aiProvider: 'gemini' as const, apiKey: '' };
     expect(shouldUseServerAi(geminiNoKey, localServerHealth)).toBe(false);

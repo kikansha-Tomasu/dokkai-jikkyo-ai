@@ -22,6 +22,7 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [history, setHistory] = useState<ExamSession[]>(() => loadHistory());
   const [health, setHealth] = useState<ServerHealth>({
+    checked: false,
     ok: false,
     hasServerApiKey: false,
     defaultModel: 'gemini-4-hydrogen',

@@ -20,6 +20,8 @@ import type {
 } from '@shared/types.ts';
 
 export interface ServerHealth {
+  /** True once the async /api/health check has settled (success or failure). */
+  checked?: boolean;
   ok: boolean;
   hasServerApiKey: boolean;
   defaultModel: string;
@@ -44,9 +46,14 @@ export async function checkServerHealth(): Promise<ServerHealth> {
   try {
     const res = await fetch('/api/health');
     if (!res.ok) throw new Error('health check failed');
-    return (await res.json()) as ServerHealth;
+    return { ...(await res.json() as ServerHealth), checked: true };
   } catch {
-    return { ok: false, hasServerApiKey: false, defaultModel: 'gemini-4-hydrogen' };
+    return {
+      checked: true,
+      ok: false,
+      hasServerApiKey: false,
+      defaultModel: 'gemini-4-hydrogen',
+    };
   }
 }
 
@@ -66,6 +73,9 @@ export function shouldUseServerAi(settings: AppSettings, health: ServerHealth): 
   if (settings.aiProvider === 'gemini') {
     return Boolean(settings.apiKey.trim() || health.hasServerApiKey);
   }
+  // While the async health check is still pending, try the real server. Falling
+  // back to demo mode here would silently replace the user's own exam with fake data.
+  if (health.checked === false) return true;
   return health.ok !== false;
 }
 

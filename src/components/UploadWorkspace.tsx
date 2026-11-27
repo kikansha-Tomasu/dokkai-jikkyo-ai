@@ -88,7 +88,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
 
     setIsAnalyzing(true);
     try {
-      const { session } = await analyzeExamRequest({
+      const { session, usedDemoFallback } = await analyzeExamRequest({
         settings,
         health,
         subjectHint,
@@ -96,6 +96,12 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
         rawText: inputMode === 'text' ? rawText : undefined,
         userFocusNote: focusNote.trim() || undefined,
       });
+      if (usedDemoFallback && !settings.preferDemoMode) {
+        setErrorMsg(
+          'サーバーに接続できないため解析できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
+        );
+        return;
+      }
       onSessionReady(session);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'AI解析中にエラーが発生しました。');

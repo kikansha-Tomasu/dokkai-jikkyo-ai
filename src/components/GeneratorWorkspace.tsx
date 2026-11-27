@@ -86,7 +86,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
     setErrorMsg(null);
     setIsGenerating(true);
     try {
-      const { draft } = await generateExamRequest({
+      const { draft, usedDemoFallback } = await generateExamRequest({
         settings,
         health,
         subject,
@@ -94,6 +94,12 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
         format,
         topic: topic.trim() || undefined,
       });
+      if (usedDemoFallback && !settings.preferDemoMode) {
+        setErrorMsg(
+          'サーバーに接続できないため作問できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
+        );
+        return;
+      }
       setActiveDraft(draft);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '問題の作成に失敗しました。');

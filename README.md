@@ -49,3 +49,11 @@ npm run dev
 - `npm run dev` — フロントエンド（Vite）＋バックエンド（Express）を同時起動
 - `npm run build` — TypeScript型チェック＋本番ビルド
 - `npm test` — Vitest 単体テスト実行
+
+### 本番環境での CORS 設定
+
+`NODE_ENV=production` でバックエンドを起動する場合、API を呼び出せるオリジンは `CORS_ORIGINS` で指定します（カンマ区切り、既定値は `http://localhost:5173`）。
+
+```bash
+CORS_ORIGINS=https://your-domain.com NODE_ENV=production npm run dev
+```

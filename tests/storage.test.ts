@@ -155,5 +155,58 @@ describe('storage (localStorage persistence)', () => {
       localStorage.setItem('dokkai_jikkyo_history_v1', JSON.stringify({ not: 'array' }));
       expect(loadHistory()).toEqual([]);
     });
+
+    it('filters out corrupt entries that would crash history rendering', () => {
+      const valid = makeSession('ok');
+      const badSubject = { ...valid, id: 'bad-subject', subject: 'unknown_subject' };
+      const badMissingSteps = {
+        id: 'bad-steps',
+        createdAt: valid.createdAt,
+        source: 'upload',
+        subject: 'modern_jp',
+        title: 'bad',
+        writingDirection: 'vertical',
+        blocks: [],
+        questions: [],
+        readingMap: valid.readingMap,
+      };
+      localStorage.setItem(
+        'dokkai_jikkyo_history_v1',
+        JSON.stringify([valid, badSubject, badMissingSteps]),
+      );
+      expect(loadHistory().map((s) => s.id)).toEqual(['ok']);
+    });
+
+    it('does not report a session as saved when every history write fails', () => {
+      saveSessionToHistory(makeSession('existing'));
+      const originalSetItem = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = () => {
+        throw new Error('quota exceeded');
+      };
+      try {
+        const result = saveSessionToHistory(makeSession('unsaved'));
+        expect(result.map((s) => s.id)).toEqual(['existing']);
+      } finally {
+        localStorage.setItem = originalSetItem;
+      }
+    });
+  });
+
+  it('keeps valid saved settings when a migration flag write fails', () => {
+    const originalSetItem = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = (key: string, value: string) => {
+      if (key.includes('migrated')) throw new Error('quota exceeded');
+      originalSetItem(key, value);
+    };
+    try {
+      localStorage.setItem(
+        'dokkai_jikkyo_settings_v1',
+        JSON.stringify({ ...DEFAULT_SETTINGS, apiKey: 'keep-me' }),
+      );
+      const loaded = loadSettings();
+      expect(loaded.apiKey).toBe('keep-me');
+    } finally {
+      localStorage.setItem = originalSetItem;
+    }
   });
 });

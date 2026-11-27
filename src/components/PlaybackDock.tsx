@@ -127,7 +127,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
                 onClick={() => onStepChange(idx)}
                 title={`STEP ${s.stepNumber}: ${s.title}`}
                 aria-label={`ステップ${s.stepNumber}: ${s.title}`}
-                className="flex-1 py-1.5 focus:outline-none"
+                className="flex-1 py-1.5 focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
               >
                 <span
                   className="block h-2 w-full rounded-full transition-all"

@@ -21,6 +21,9 @@ export default defineConfig({
     },
   },
   build: {
+    // Vite's default dist cleanup can fail silently on OneDrive-synced folders.
+    // Keeping stale (content-hashed) assets is harmless and keeps builds working.
+    emptyOutDir: false,
     rollupOptions: {
       output: {
         manualChunks(id) {

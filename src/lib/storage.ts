@@ -1,4 +1,4 @@
-import type { AppSettings, ExamSession } from '@shared/types.ts';
+import type { AppSettings, ExamSession, Subject } from '@shared/types.ts';
 
 const SETTINGS_KEY = 'dokkai_jikkyo_settings_v1';
 const HF_TTS_MIGRATION_KEY = 'dokkai_jikkyo_hf_tts_migrated_v2';
@@ -9,6 +9,35 @@ const MAX_HISTORY_ITEMS = 25;
 
 const VALID_HF_VOICES = new Set(['F1', 'F2', 'M1', 'M2']);
 const VALID_GEMINI_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Sadaltager']);
+const VALID_SUBJECTS = new Set<Subject>(['modern_jp', 'classical_jp', 'kanbun', 'english']);
+
+/** localStorage writes can fail (quota, private mode); never let that discard in-memory state. */
+function trySetItem(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reject corrupt/legacy history entries before they can crash the render tree. */
+function isExamSession(value: unknown): value is ExamSession {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Partial<ExamSession>;
+  return (
+    typeof s.id === 'string' &&
+    typeof s.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(s.createdAt)) &&
+    VALID_SUBJECTS.has(s.subject as Subject) &&
+    typeof s.title === 'string' &&
+    Array.isArray(s.blocks) &&
+    Array.isArray(s.questions) &&
+    Array.isArray(s.steps) &&
+    Boolean(s.readingMap) &&
+    typeof s.readingMap === 'object'
+  );
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'local',
@@ -44,7 +73,7 @@ export function loadSettings(): AppSettings {
     }
     // One-time seamless upgrade to Hugging Face local TTS for existing saved settings
     if (!localStorage.getItem(HF_TTS_MIGRATION_KEY)) {
-      localStorage.setItem(HF_TTS_MIGRATION_KEY, '1');
+      trySetItem(HF_TTS_MIGRATION_KEY, '1');
       if (merged.ttsEngine !== 'huggingface_tts') {
         merged.ttsEngine = 'huggingface_tts';
         changed = true;
@@ -52,7 +81,7 @@ export function loadSettings(): AppSettings {
     }
     // One-time seamless switch to API-free Local AI (preserves any saved Gemini key if user switches back)
     if (!localStorage.getItem(LOCAL_AI_MIGRATION_KEY)) {
-      localStorage.setItem(LOCAL_AI_MIGRATION_KEY, '1');
+      trySetItem(LOCAL_AI_MIGRATION_KEY, '1');
       if (merged.aiProvider !== 'local') {
         merged.aiProvider = 'local';
         changed = true;
@@ -65,7 +94,7 @@ export function loadSettings(): AppSettings {
     // One-time seamless upgrade from the old default (autoVoiceNarration: false -> true)
     // so existing users get 1-click narration out of the box; any subsequent manual OFF choice is preserved!
     if (!localStorage.getItem(AUTO_VOICE_MIGRATION_KEY)) {
-      localStorage.setItem(AUTO_VOICE_MIGRATION_KEY, '1');
+      trySetItem(AUTO_VOICE_MIGRATION_KEY, '1');
       if (!merged.autoVoiceNarration) {
         merged.autoVoiceNarration = true;
         changed = true;
@@ -79,12 +108,8 @@ export function loadSettings(): AppSettings {
 }
 
 export function saveSettings(settings: AppSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    localStorage.setItem(AUTO_VOICE_MIGRATION_KEY, '1');
-  } catch {
-    // Ignore quota issues
-  }
+  trySetItem(SETTINGS_KEY, JSON.stringify(settings));
+  trySetItem(AUTO_VOICE_MIGRATION_KEY, '1');
 }
 
 export function loadHistory(): ExamSession[] {
@@ -92,7 +117,7 @@ export function loadHistory(): ExamSession[] {
     const raw = localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ExamSession[]) : [];
+    return Array.isArray(parsed) ? parsed.filter(isExamSession) : [];
   } catch {
     return [];
   }
@@ -115,22 +140,16 @@ export function saveSessionToHistory(session: ExamSession): ExamSession[] {
       return compacted;
     } catch {
       const strippedAll = next.map((item) => ({ ...item, pageImages: undefined }));
-      try {
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(strippedAll));
-      } catch {
-        // Last resort: ignore storage write failure
-      }
-      return strippedAll;
+      if (trySetItem(HISTORY_KEY, JSON.stringify(strippedAll))) return strippedAll;
+      // Nothing was persisted — reflect the actual stored state instead of an
+      // optimistic session that will vanish on reload.
+      return loadHistory();
     }
   }
 }
 
 export function deleteSessionFromHistory(sessionId: string): ExamSession[] {
   const next = loadHistory().filter((s) => s.id !== sessionId);
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
+  trySetItem(HISTORY_KEY, JSON.stringify(next));
   return next;
 }
