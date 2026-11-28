@@ -32,6 +32,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: GitHub Pages static build verification
+        run: npm run test:pages-build
+
       - name: Dependency vulnerability audit
         run: npm audit --audit-level=high
 

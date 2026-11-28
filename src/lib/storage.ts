@@ -1,3 +1,4 @@
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import type { AppSettings, ExamSession, Subject } from '@shared/types.ts';
 
 const SETTINGS_KEY = 'dokkai_jikkyo_settings_v1';
@@ -53,6 +54,10 @@ function isExamSession(value: unknown): value is ExamSession {
   );
 }
 
+const STATIC_SETTINGS_DEFAULTS: Partial<AppSettings> = isDemoOnlyStaticHost
+  ? { aiProvider: 'local', preferDemoMode: true, ttsEngine: 'browser' }
+  : {};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'local',
   apiKey: '',
@@ -64,6 +69,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hfTtsVoice: 'F1',
   geminiTtsVoice: 'Zephyr',
   liveModel: 'gemini-3.8-live',
+  ...STATIC_SETTINGS_DEFAULTS,
 };
 
 export function loadSettings(): AppSettings {
@@ -111,6 +117,22 @@ export function loadSettings(): AppSettings {
       trySetItem(AUTO_VOICE_MIGRATION_KEY, '1');
       if (!merged.autoVoiceNarration) {
         merged.autoVoiceNarration = true;
+        changed = true;
+      }
+    }
+    // Static demo builds have no server to serve local AI or local audio. Apply
+    // these after migrations so a one-time migration cannot re-enable them.
+    if (isDemoOnlyStaticHost) {
+      if (merged.aiProvider !== 'local') {
+        merged.aiProvider = 'local';
+        changed = true;
+      }
+      if (!merged.preferDemoMode) {
+        merged.preferDemoMode = true;
+        changed = true;
+      }
+      if (merged.ttsEngine !== 'browser') {
+        merged.ttsEngine = 'browser';
         changed = true;
       }
     }

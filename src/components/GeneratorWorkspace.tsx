@@ -6,6 +6,7 @@ import {
   shouldUseServerAi,
   type ServerHealth,
 } from '@/lib/api.ts';
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import { DIFFICULTY_META, SUBJECT_META } from '@shared/techniques.ts';
 import type {
   AppSettings,
@@ -96,7 +97,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
         format,
         topic: topic.trim() || undefined,
       });
-      if (usedDemoFallback && !settings.preferDemoMode) {
+      if (usedDemoFallback && !settings.preferDemoMode && !isDemoOnlyStaticHost) {
         setErrorMsg(
           'サーバーに接続できないため作問できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
         );
@@ -170,9 +171,13 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
 
   // Errors are announced once by the role="alert" banner; keep progress here only.
   const statusText = isGenerating
-    ? 'AIが問題を作成中です。'
+    ? isDemoOnlyStaticHost
+      ? 'デモ問題を作成中です（実際のAI生成ではありません）。'
+      : 'AIが問題を作成中です。'
     : isGrading
-      ? 'AIが採点と実況解説を生成中です。'
+      ? isDemoOnlyStaticHost
+        ? 'デモ回答を採点中です（実際のAI採点ではありません）。'
+        : 'AIが採点と実況解説を生成中です。'
       : '';
   const errorBanner = errorMsg && (
     <div className="mx-auto mt-4 max-w-[1440px] px-4 sm:px-6">
@@ -375,7 +380,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
             {isGenerating ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                問題を作成中...
+                {isDemoOnlyStaticHost ? 'デモ問題を作成中...' : '問題を作成中...'}
               </>
             ) : (
               <>

@@ -1,6 +1,7 @@
 import { LiveVoiceCallStage } from '@/components/LiveVoiceCallStage.tsx';
 import { askTutorChatRequest, shouldUseLiveApi, type ServerHealth } from '@/lib/api.ts';
 import { preferredScrollBehavior } from '@/lib/autoScroll.ts';
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import {
   GeminiLiveTutorClient,
   LiveConnectCancelledError,
@@ -85,8 +86,8 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   const micSupported = isVoiceInputSupported();
   const ttsSupported =
     isSpeechSupported() ||
-    settings.ttsEngine === 'huggingface_tts' ||
-    settings.ttsEngine === 'gemini_tts';
+    (!isDemoOnlyStaticHost &&
+      (settings.ttsEngine === 'huggingface_tts' || settings.ttsEngine === 'gemini_tts'));
   const canUseGeminiLive = shouldUseLiveApi(settings, health);
 
   const starterSuggestions = useMemo(() => {
@@ -212,6 +213,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   };
 
   const handleStartLiveCall = async () => {
+    if (isDemoOnlyStaticHost) return;
     setErrorMsg(null);
     stopSpeaking();
     setSpeakingMessageId(null);
@@ -546,7 +548,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
         <div className="flex items-center gap-1.5">
           {/* Real-Time Bidirectional Live Call Trigger (Gemini 3.8 Live WebSocket) */}
-          {liveCallMode === 'off' && (
+          {liveCallMode === 'off' && !isDemoOnlyStaticHost && (
             <button
               type="button"
               onClick={handleStartLiveCall}
@@ -721,7 +723,9 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         {isSending && (
           <div className="flex items-center gap-2 rounded-xl bg-[#FAF8F3] px-3 py-2 text-xs text-[#525866]">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8]" />
-            AI講師が本文の根拠を確認しながら回答を作成中...
+            {isDemoOnlyStaticHost
+              ? 'ルールベースのデモ回答を作成中...（実際のAI回答ではありません）'
+              : 'AI講師が本文の根拠を確認しながら回答を作成中...'}
           </div>
         )}
 

@@ -5,6 +5,7 @@ import {
   formatApiError,
   type ServerHealth,
 } from '@/lib/api.ts';
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import { enhanceDocumentDataUrl } from '@/lib/imageEnhancer.ts';
 import { renderImageFile } from '@/lib/imagePageRenderer.ts';
 import { createSampleExamImageSession } from '@/lib/sampleExamImage.ts';
@@ -138,7 +139,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
         rawText: inputMode === 'text' ? rawText : undefined,
         userFocusNote: focusNote.trim() || undefined,
       });
-      if (usedDemoFallback && !settings.preferDemoMode) {
+      if (usedDemoFallback && !settings.preferDemoMode && !isDemoOnlyStaticHost) {
         if (analysisCancelledRef.current) return;
         setErrorMsg(
           'サーバーに接続できないため解析できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
@@ -205,7 +206,9 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           : isEnhancingPages
             ? '画像を補正中です。'
             : isAnalyzing
-              ? 'AIが問題を解析中です。'
+              ? isDemoOnlyStaticHost
+                ? 'サンプル問題を読み込み中です（実際の解析ではありません）。'
+                : 'AIが問題を解析中です。'
               : ''}
       </p>
       {/* Main Upload / Input Card */}
@@ -435,7 +438,9 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             {isAnalyzing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                解析中...{queuedJobs > 0 ? `（待ち ${queuedJobs} 件）` : ''}
+                {isDemoOnlyStaticHost
+                  ? 'デモ読み込み中...'
+                  : `解析中...${queuedJobs > 0 ? `（待ち ${queuedJobs} 件）` : ''}`}
               </>
             ) : (
               <>

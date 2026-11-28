@@ -28,6 +28,34 @@
 7. **Gemini 3.8 TTS（`gemini-3.8-flash-tts`）高音質音声実況連携**
    - AI設定から「ブラウザ標準音声（無料・オフライン）」と「Gemini 3.8 TTS（4種の講師ボイス選択可）」を切り替えられます。
 
+## GitHub Pages（静的デモ）で使う
+
+GitHub Pages は静的ホスティングのため、Express バックエンドが必要な機能（ローカルLLM/OCR/STT、Hugging Face TTS、Gemini TTS、Gemini Live、`/api/live-token`）は動作しません。`VITE_API_BASE_URL` を設定しない Pages 用ビルドでは画面に「デモモード（ブラウザ内のみ）」と明示し、サーバー専用の設定・ライブ通話ボタンを非表示にします。利用できるのは、サンプル問題とデモ作問、ローカル採点、ルールベースのAI講師チャット、ブラウザ標準音声（Web Speech API）、Web Speech マイク入力、画像/PDF の描画、カメラ撮影、localStorage の履歴です。**実際の解析結果ではありません。**
+
+リポジトリのサブパス（`/dokkai-jikkyo-ai/`）で読み込める静的ビルドは次のとおりです。
+
+```bash
+VITE_BASE_PATH=/dokkai-jikkyo-ai/ VITE_STATIC_HOST=true npm run build
+```
+
+PowerShell の場合:
+
+```powershell
+$env:VITE_BASE_PATH='/dokkai-jikkyo-ai/'
+$env:VITE_STATIC_HOST='true'
+npm run build
+```
+
+`VITE_BASE_PATH` は `vite.config.ts` が `process.env` から読むため、`.env.local` だけでは設定できません。シェル環境変数または CI の `env:` で指定してください。
+
+`npm run test:pages-build` は一時ディレクトリへ同じビルドを行い、サブパス付きの asset / favicon URL、未解決の `%BASE_URL%`、`.nojekyll`、バンドル内のデモ告知とサーバー呼び出しガード、通常 `dist/` の資産が消えていないこと、さらに一時サーバー経由で `/dokkai-jikkyo-ai/` と各 asset が HTTP 200 で読めることを検証します（通常の `dist/` は上書きしません）。
+
+公開は自動ではありません。管理者が Settings → Pages → Build and deployment → Source を **GitHub Actions** に設定した後、Actions の **Deploy to GitHub Pages (manual)** を `confirm_deploy=DEPLOY` で手動実行したときだけ `https://<owner>.github.io/dokkai-jikkyo-ai/` に公開されます。 push / PR では公開されません。
+
+実バックエンドと接続する場合は、API サーバーを別途 HTTPS で公開し、リポジトリ変数 `VITE_API_BASE_URL` にオリジン（例: `https://api.example.test`）を設定してから手動ワークフローを実行してください。この場合、接続先サーバーが対応する機能に限り、サーバー専用設定やライブ通話ボタンが表示されます。API 側の `CORS_ORIGINS` には Pages のオリジン（`https://<owner>.github.io`）を含める必要があります。`VITE_API_BASE_URL` はブラウザへバンドルされるため、API キーなどの秘密情報は設定しないでください（キーはサーバー側の環境変数か、利用者自身の localStorage にのみ保存します）。
+
+GitHub Pages では CSP や `X-Frame-Options` などのカスタムレスポンスヘッダーを設定できません。`npm run preview` で検証している CSP は Pages には適用されないため、公開後に必要に応じて別のエッジプロキシ等を検討してください。マイク・カメラ機能には HTTPS とブラウザの利用許可が必要です。
+
 ## セットアップと起動
 
 Node.js 22.19 以上（または 24 以上）が必要です（PDF.js v6 / Vitest 5 / Lighthouse 13 の要件）。
@@ -58,6 +86,7 @@ npm run dev
 - `npm run test:e2e:mobile` — Chromium の 390×844 / coarse pointer（`hasTouch`）viewport で同じシナリオを実行し、横スクロール不在と再生ボタンへの `tap()` 到達を検証。さらに別コンテキストで `isMobile: true` を起動し、`visualViewport.offsetTop` / `offsetLeft` で補正した実 touch 座標から設定ボタンへ到達できることを確認（ヘッドレス環境ではツールバーによる不整合が再現しないことがあり、再現有無は `mismatchReproduced` としてログに出力）。不整合が再現しない環境では補正値が 0 のケースしか検証できず、実カメラ・実タッチ・Safari/iOS は別途手動確認が必要（`E2E_MOBILE=1 npm run test:e2e` でも切替可）
 - `npm run preview` — 本番ビルドを CSP 付きで配信（`/api` は 3001 へプロキシ）
 - `npm run test:preview` — 本番 preview の CSP ディレクティブを検証し、UI・blob AudioWorklet・data/blob 画像・日本語 Web フォントの実際の読み込み・PDF.js worker を確認。Gemini Live の WSS は `connect-src` 違反が出ないことを確認し、インラインスクリプトだけが実際にブロックされることを検証（`npm run preview` と API 起動が必要。ブラウザは E2E と同じく既定で Playwright Chromium、`E2E_USE_EDGE=1` のときのみ Edge）
+- `npm run test:pages-build` — GitHub Pages 用の静的ビルドを OS 一時ディレクトリへ生成し、サブパス URL・favicon・`.nojekyll`・デモ告知・サーバー呼び出しガード・通常 `dist/` の保全・サブパス経由の HTTP 200 を検証（`dist/` は上書きしません）
 
 ### ローカルLLMの解析タイムアウト
 
@@ -69,7 +98,7 @@ LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
 
 ### CI
 
-`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit / モバイル viewport（Chromium）の E2E（axe 含む）を push / PR ごとに実行します。モバイル E2E は `hasTouch` の 390×844 に加え、別コンテキストで `isMobile: true` を起動し、`offsetTop` / `offsetLeft` で補正した実 touch 座標から制御要素へ到達できることを検証します（`innerHeight` と `visualViewport.height` の不整合や offset の有無は環境依存で、再現有無をログに記録します）。再生ステップの待機は固定 `waitForTimeout` ではなく、再生状態と `aria-current="step"` の変化を待つため、低速 CI でも安定します。同時 push は `concurrency` で最新 run に絞り、各 job にタイムアウトを設定しています。ブラウザごとの成果物は `e2e-artifacts-<browser>`、失敗時のログは verify job が `verify-logs`、e2e job が `dev-logs-<browser>` にアップロードされます。
+`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit / モバイル viewport（Chromium）の E2E（axe 含む）を push / PR ごとに実行します。モバイル E2E は `hasTouch` の 390×844 に加え、別コンテキストで `isMobile: true` を起動し、`offsetTop` / `offsetLeft` で補正した実 touch 座標から制御要素へ到達できることを検証します（`innerHeight` と `visualViewport.height` の不整合や offset の有無は環境依存で、再現有無をログに記録します）。再生ステップの待機は固定 `waitForTimeout` ではなく、再生状態と `aria-current="step"` の変化を待つため、低速 CI でも安定します。同時 push は `concurrency` で最新 run に絞り、各 job にタイムアウトを設定しています。ブラウザごとの成果物は `e2e-artifacts-<browser>`、失敗時のログは verify job が `verify-logs`、e2e job が `dev-logs-<browser>` にアップロードされます。verify job ではさらに `npm run test:pages-build` で GitHub Pages 用サブパスビルドを検証します。`.github/workflows/deploy-pages.yml` は `workflow_dispatch` と `confirm_deploy=DEPLOY` を要求する手動公開専用で、push / PR では一切公開しません。
 
 CSP は本番 preview にのみ適用します。開発サーバーは Vite HMR とテストスクリプトの注入のため除外しています。`nosniff` / `X-Frame-Options` / `Referrer-Policy` は dev・preview・API のすべてで共通です。全チャンク共通の警告閾値を 600 kB に引き上げています（PDF 選択時のみ読み込む pdfjs チャンクが 500.15 kB / gzip 149.79 kB と既定値をわずかに超えるため）。
 

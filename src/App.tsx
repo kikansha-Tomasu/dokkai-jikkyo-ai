@@ -6,6 +6,7 @@ import { SettingsModal } from '@/components/SettingsModal.tsx';
 import { UploadWorkspace } from '@/components/UploadWorkspace.tsx';
 import { checkServerHealth, type ServerHealth } from '@/lib/api.ts';
 import { preferredScrollBehavior } from '@/lib/autoScroll.ts';
+import { isDemoOnlyStaticHost, STATIC_DEMO_NOTICE } from '@/lib/environment.ts';
 import {
   deleteSessionFromHistory,
   loadHistory,
@@ -23,7 +24,8 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [history, setHistory] = useState<ExamSession[]>(() => loadHistory());
   const [health, setHealth] = useState<ServerHealth>({
-    checked: false,
+    // Static demo builds must never take the "server may be coming" branch.
+    checked: isDemoOnlyStaticHost,
     ok: false,
     hasServerApiKey: false,
     defaultModel: 'gemini-4-hydrogen',
@@ -41,8 +43,11 @@ export const App: React.FC = () => {
   };
 
   const handleSaveSettings = (next: AppSettings) => {
-    setSettings(next);
-    saveSettings(next);
+    const resolved: AppSettings = isDemoOnlyStaticHost
+      ? { ...next, aiProvider: 'local', preferDemoMode: true, ttsEngine: 'browser' }
+      : next;
+    setSettings(resolved);
+    saveSettings(resolved);
   };
 
   const persistSession = (session: ExamSession): ExamSession[] => {
@@ -90,6 +95,15 @@ export const App: React.FC = () => {
         onSelectTab={handleSelectTab}
         onOpenSettings={handleOpenSettings}
       />
+
+      {isDemoOnlyStaticHost && (
+        <div
+          role="status"
+          className="mx-auto mt-3 max-w-[1440px] rounded-lg border border-[#D6A64A] bg-[#FFF6DF] px-4 py-2 text-[13px] text-[#6B4E10] sm:px-6"
+        >
+          {STATIC_DEMO_NOTICE}
+        </div>
+      )}
 
       {storageNotice && (
         <div

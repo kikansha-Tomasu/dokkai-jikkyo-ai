@@ -4,6 +4,7 @@ import {
   shouldUseLiveApi,
   type ServerHealth,
 } from '@/lib/api.ts';
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import type { AppSettings, StepPhase } from '@shared/types.ts';
 
 interface CachedAudioAsset {
@@ -467,6 +468,7 @@ export function prefetchCommentaryAudio(
 ): void {
   const clean = text.trim();
   if (!clean) return;
+  if (isDemoOnlyStaticHost) return;
   const engine = options.settings?.ttsEngine ?? 'huggingface_tts';
   if (engine !== 'huggingface_tts') return;
   if (options.health && options.health.ok === false) return;

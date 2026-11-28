@@ -1,4 +1,5 @@
 import { warmupHuggingFaceVoice, type ServerHealth } from '@/lib/api.ts';
+import { isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import { speakCommentary, stopSpeaking } from '@/lib/speech.ts';
 import { useDialogFocus } from '@/lib/useDialogFocus.ts';
 import type {
@@ -86,7 +87,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setVoicePreviewState('idle');
     setVoiceError(null);
     setDraft((prev) => ({ ...prev, hfTtsVoice: nextVoice }));
-    void warmupHuggingFaceVoice(nextVoice);
+    if (!isDemoOnlyStaticHost) void warmupHuggingFaceVoice(nextVoice);
   };
 
   const handleTogglePreviewVoice = () => {
@@ -103,7 +104,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         rate: 1.0,
         settings: draft,
         health,
-        disableBrowserFallback: draft.ttsEngine === 'huggingface_tts',
+        disableBrowserFallback: !isDemoOnlyStaticHost && draft.ttsEngine === 'huggingface_tts',
         onLoadingChange: (loading) => {
           setVoicePreviewState((cur) => (loading ? 'loading' : cur === 'loading' ? 'playing' : cur));
         },
@@ -148,6 +149,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="mt-4 space-y-5 text-sm">
+          {isDemoOnlyStaticHost && (
+            <div
+              role="note"
+              className="rounded-xl border border-[#D6A64A] bg-[#FFF6DF] p-3 text-[11px] text-[#6B4E10]"
+            >
+              GitHub Pages 版ではデモモードとブラウザ標準音声が固定です。サーバー機能の設定は保存されません。
+            </div>
+          )}
+
           {/* 1. AI Engine Selection: API-Free Local AI (Default) vs Optional Gemini Cloud */}
           <div>
             <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#334155]">
@@ -177,8 +187,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-[#1C1E21]">ローカルAI（API不要・推奨）</span>
-                    {health.ok && (
+                    <span className="text-xs font-bold text-[#1C1E21]">
+                      {isDemoOnlyStaticHost ? 'デモモード（ブラウザ内）' : 'ローカルAI（API不要・推奨）'}
+                    </span>
+                    {health.ok && !isDemoOnlyStaticHost && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[10px] font-bold text-[#065F46]">
                         <CheckCircle2 className="h-3 w-3" />
                         {health.localLlmAvailable ? '利用可能' : '標準解析モード'}
@@ -186,9 +198,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#525866]">
-                    {health.localLlmModel
-                      ? `${health.localLlmModel}${health.localLlmGpu ? ` / ${health.localLlmGpu}` : ''} + RapidOCR`
-                      : '解析・OCR・作問・採点・質問チャットをAPIキーなしで実行'}
+                    {isDemoOnlyStaticHost
+                      ? 'サンプル問題で操作を体験できます（実際の解析ではありません）'
+                      : health.localLlmModel
+                        ? `${health.localLlmModel}${health.localLlmGpu ? ` / ${health.localLlmGpu}` : ''} + RapidOCR`
+                        : '解析・OCR・作問・採点・質問チャットをAPIキーなしで実行'}
                   </div>
                   {health.localLlmError && (
                     <div role="alert" className="mt-1 text-[11px] text-[#991B1B]">
@@ -198,22 +212,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </label>
 
-              <label
-                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 transition ${
-                  isGeminiMode
-                    ? 'border-[#1D4ED8] bg-[#EFF6FF]/60'
-                    : 'border-[#EAE3D5] bg-[#FAF8F4] hover:bg-[#F4F0E8]'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="ai-provider"
-                  checked={isGeminiMode}
-                  onChange={() => setDraft({ ...draft, aiProvider: 'gemini' })}
-                  className="accent-[#1D4ED8]"
-                />
-                <span className="text-xs font-bold text-[#1C1E21]">Gemini API（クラウド・任意）</span>
-              </label>
+              {!isDemoOnlyStaticHost && (
+                <label
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 transition ${
+                    isGeminiMode
+                      ? 'border-[#1D4ED8] bg-[#EFF6FF]/60'
+                      : 'border-[#EAE3D5] bg-[#FAF8F4] hover:bg-[#F4F0E8]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="ai-provider"
+                    checked={isGeminiMode}
+                    onChange={() => setDraft({ ...draft, aiProvider: 'gemini' })}
+                    className="accent-[#1D4ED8]"
+                  />
+                  <span className="text-xs font-bold text-[#1C1E21]">Gemini API（クラウド・任意）</span>
+                </label>
+              )}
             </div>
           </div>
 
@@ -222,19 +238,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <input
               type="checkbox"
               checked={draft.preferDemoMode}
+              disabled={isDemoOnlyStaticHost}
               onChange={(e) => setDraft({ ...draft, preferDemoMode: e.target.checked })}
               className="mt-0.5 accent-[#1D4ED8]"
             />
             <span className="min-w-0">
               <span className="block text-xs font-bold text-[#1C1E21]">デモモード</span>
               <span className="mt-0.5 block text-[11px] text-[#525866]">
-                サーバーに接続できない場合もサンプル問題で体験します（実際の解析結果ではありません）
+                {isDemoOnlyStaticHost
+                  ? 'GitHub Pages 版では常にデモモードです（実際の解析結果ではありません）'
+                  : 'サーバーに接続できない場合もサンプル問題で体験します（実際の解析結果ではありません）'}
               </span>
             </span>
           </label>
 
           {/* Gemini Cloud Options (shown ONLY when Gemini mode is selected) */}
-          {isGeminiMode && (
+          {isGeminiMode && !isDemoOnlyStaticHost && (
             <div className="space-y-4 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF]/40 p-3.5">
               <div>
                 <label htmlFor="gemini-api-key-input" className="flex items-center gap-1.5 text-xs font-bold text-[#334155]">
@@ -314,25 +333,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               音声読み上げ
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              <label
-                className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs transition ${
-                  draft.ttsEngine === 'huggingface_tts'
-                    ? 'border-[#1C1E21] bg-white'
-                    : 'border-[#E5DFD3] bg-[#FAF8F4]'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="tts-engine"
-                  checked={draft.ttsEngine === 'huggingface_tts'}
-                  onChange={() => setDraft({ ...draft, ttsEngine: 'huggingface_tts' })}
-                  className="mt-0.5 accent-[#1C1E21]"
-                />
-                <div>
-                  <div className="font-bold text-[#1C1E21]">ローカルAI音声（推奨）</div>
-                  <div className="text-[11px] text-[#5B677A]">API不要・日英ハイブリッド</div>
-                </div>
-              </label>
+              {!isDemoOnlyStaticHost && (
+                <label
+                  className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs transition ${
+                    draft.ttsEngine === 'huggingface_tts'
+                      ? 'border-[#1C1E21] bg-white'
+                      : 'border-[#E5DFD3] bg-[#FAF8F4]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="tts-engine"
+                    checked={draft.ttsEngine === 'huggingface_tts'}
+                    onChange={() => setDraft({ ...draft, ttsEngine: 'huggingface_tts' })}
+                    className="mt-0.5 accent-[#1C1E21]"
+                  />
+                  <div>
+                    <div className="font-bold text-[#1C1E21]">ローカルAI音声（推奨）</div>
+                    <div className="text-[11px] text-[#5B677A]">API不要・日英ハイブリッド</div>
+                  </div>
+                </label>
+              )}
 
               <label
                 className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs transition ${
@@ -354,7 +375,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </label>
 
-              {isGeminiMode && (
+              {isGeminiMode && !isDemoOnlyStaticHost && (
                 <label
                   className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-xs transition sm:col-span-2 ${
                     draft.ttsEngine === 'gemini_tts'
@@ -426,7 +447,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {draft.ttsEngine === 'gemini_tts' && isGeminiMode && (
+            {draft.ttsEngine === 'gemini_tts' && isGeminiMode && !isDemoOnlyStaticHost && (
               <div className="mt-3">
                 <label htmlFor="gemini-tts-voice" className="mb-1 block text-[11px] font-bold text-[#525866]">
                   話者ボイス

@@ -13,13 +13,20 @@ import path from 'node:path';
 const HASHED_ASSET = /-[A-Za-z0-9_-]{8,}\.(js|mjs|css|map|png|jpe?g|svg|woff2?)$/i;
 
 function cleanStaleBuildAssets(): Plugin {
+  let configuredOutDir: string | undefined;
   return {
     name: 'clean-stale-build-assets',
     apply: 'build',
-    writeBundle(_options, bundle) {
+    configResolved(config) {
+      configuredOutDir = path.resolve(config.root, config.build.outDir);
+    },
+    writeBundle(options, bundle) {
       const emitted = new Set(Object.keys(bundle).map((name) => path.basename(name)));
-      const distDir = path.resolve(__dirname, 'dist');
-      if (!fs.existsSync(distDir)) return;
+      // Always clean the directory this build actually wrote to. Cleaning the
+      // repository's default dist/ here would delete chunks from an earlier
+      // build when a Pages check builds into a temporary outDir.
+      const outputDir = path.resolve(options.dir || configuredOutDir || path.resolve(__dirname, 'dist'));
+      if (!fs.existsSync(outputDir)) return;
       const visit = (dir: string) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const fullPath = path.join(dir, entry.name);
@@ -40,7 +47,7 @@ function cleanStaleBuildAssets(): Plugin {
           }
         }
       };
-      visit(distDir);
+      visit(outputDir);
     },
   };
 }
@@ -75,6 +82,9 @@ const previewCsp = [
 const previewHeaders = { ...securityHeaders, 'Content-Security-Policy': previewCsp };
 
 export default defineConfig({
+  // Default '/' keeps local dev/preview unchanged. Static hosts set
+  // VITE_BASE_PATH to the repository subpath (e.g. /dokkai-jikkyo-ai/).
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), tailwindcss(), cleanStaleBuildAssets()],
   resolve: {
     alias: {

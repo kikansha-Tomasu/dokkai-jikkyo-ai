@@ -1,0 +1,65 @@
+name: Deploy to GitHub Pages (manual)
+
+# Deliberately manual. Nothing is published on push/PR.
+# The repository's Pages source must be set to "GitHub Actions" once by an
+# administrator before this workflow can deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: 'Type DEPLOY to publish the static demo to GitHub Pages'
+        required: true
+        default: ''
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dokkai-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Require explicit approval
+        shell: bash
+        env:
+          CONFIRM_DEPLOY: ${{ inputs.confirm_deploy }}
+        run: |
+          if [ "$CONFIRM_DEPLOY" != "DEPLOY" ]; then
+            echo "::error::Manual deployment requires confirm_deploy=DEPLOY. Nothing was published."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+
+      - uses: actions/configure-pages@v5
+
+      - run: npm ci
+
+      - name: Build browser-only static demo
+        run: npm run build
+        env:
+          VITE_BASE_PATH: /dokkai-jikkyo-ai/
+          VITE_STATIC_HOST: 'true'
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

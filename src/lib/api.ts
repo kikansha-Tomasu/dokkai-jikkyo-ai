@@ -1,5 +1,6 @@
 import { createDemoGeneratedDraft, createDemoSession } from '@/data/demoExams.ts';
 import { answerInDemoTutor, buildSessionTutorContext, type TutorAnswer } from '@/lib/demoTutor.ts';
+import { apiUrl, isDemoOnlyStaticHost } from '@/lib/environment.ts';
 import { gradeExamLocally } from '@/lib/grading.ts';
 import type {
   AppSettings,
@@ -102,9 +103,25 @@ export interface ServerHealth {
   hfTtsReadyVoices?: HfTtsVoice[];
 }
 
+/** Central guard: static demo builds never issue server requests. */
+function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (isDemoOnlyStaticHost) {
+    throw new ApiError(503, 'この GitHub Pages 版ではサーバー機能を利用できません。');
+  }
+  return fetch(apiUrl(path), init);
+}
+
 export async function checkServerHealth(): Promise<ServerHealth> {
+  if (isDemoOnlyStaticHost) {
+    return {
+      checked: true,
+      ok: false,
+      hasServerApiKey: false,
+      defaultModel: 'gemini-4-hydrogen',
+    };
+  }
   try {
-    const res = await fetch('/api/health');
+    const res = await apiFetch('/api/health');
     if (!res.ok) throw new Error('health check failed');
     return { ...(await res.json() as ServerHealth), checked: true };
   } catch {
@@ -119,6 +136,7 @@ export async function checkServerHealth(): Promise<ServerHealth> {
 
 /** True when Gemini Cloud API is explicitly selected AND an API key is configured. */
 export function shouldUseLiveApi(settings: AppSettings, health: ServerHealth): boolean {
+  if (isDemoOnlyStaticHost) return false;
   if (settings.preferDemoMode) return false;
   if (settings.aiProvider !== 'gemini') return false;
   return Boolean(settings.apiKey.trim() || health.hasServerApiKey);
@@ -129,6 +147,7 @@ export function shouldUseLiveApi(settings: AppSettings, health: ServerHealth): b
  * Works out-of-the-box with ZERO API key whenever the local server is running.
  */
 export function shouldUseServerAi(settings: AppSettings, health: ServerHealth): boolean {
+  if (isDemoOnlyStaticHost) return false;
   if (settings.preferDemoMode) return false;
   if (settings.aiProvider === 'gemini') {
     return Boolean(settings.apiKey.trim() || health.hasServerApiKey);
@@ -167,7 +186,7 @@ export async function analyzeExamRequest(params: {
     return { session: demo, usedDemoFallback: true };
   }
 
-  const res = await fetch('/api/analyze', {
+  const res = await apiFetch('/api/analyze', {
     method: 'POST',
     headers: buildHeaders(params.settings),
     body: JSON.stringify({
@@ -206,7 +225,7 @@ export async function generateExamRequest(params: {
     return { draft, usedDemoFallback: true };
   }
 
-  const res = await fetch('/api/generate-exam', {
+  const res = await apiFetch('/api/generate-exam', {
     method: 'POST',
     headers: buildHeaders(params.settings),
     body: JSON.stringify({
@@ -268,7 +287,7 @@ export async function gradeAndCommentaryRequest(params: {
     };
   }
 
-  const res = await fetch('/api/grade-and-commentary', {
+  const res = await apiFetch('/api/grade-and-commentary', {
     method: 'POST',
     headers: buildHeaders(params.settings),
     body: JSON.stringify({
@@ -317,7 +336,7 @@ export async function askTutorChatRequest(params: {
 
   const currentStep = params.session.steps[params.currentStepIndex];
   try {
-    const res = await fetch('/api/chat', {
+    const res = await apiFetch('/api/chat', {
       method: 'POST',
       headers: buildHeaders(params.settings),
       body: JSON.stringify({
@@ -368,7 +387,7 @@ export async function fetchHuggingFaceTtsAudio(params: {
   durationSec?: number;
   model?: string;
 }> {
-  const res = await fetch('/api/tts/hf', {
+  const res = await apiFetch('/api/tts/hf', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -398,7 +417,7 @@ export async function fetchHuggingFaceTtsAudio(params: {
 
 export async function warmupHuggingFaceVoice(voice: HfTtsVoice): Promise<void> {
   try {
-    await fetch('/api/tts/hf/warmup', {
+    await apiFetch('/api/tts/hf/warmup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ voice }),
@@ -412,7 +431,7 @@ export async function transcribeLocalAudioRequest(params: {
   audioBase64: string;
   language?: 'ja' | 'en' | 'auto';
 }): Promise<{ text: string; durationSec: number; model: string; device: string }> {
-  const res = await fetch('/api/stt/local', {
+  const res = await apiFetch('/api/stt/local', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -436,7 +455,11 @@ export async function transcribeLocalAudioRequest(params: {
 }
 
 export function warmupLocalSttRequest(): void {
-  void fetch('/api/stt/local/warmup', { method: 'POST' }).catch(() => undefined);
+  try {
+    void apiFetch('/api/stt/local/warmup', { method: 'POST' }).catch(() => undefined);
+  } catch {
+    // Static demo builds have no STT worker to warm up.
+  }
 }
 
 export async function fetchGeminiTtsAudio(params: {
@@ -445,7 +468,7 @@ export async function fetchGeminiTtsAudio(params: {
   voice?: GeminiTtsVoice;
   style?: string;
 }): Promise<{ audioBase64: string; mimeType: string }> {
-  const res = await fetch('/api/tts', {
+  const res = await apiFetch('/api/tts', {
     method: 'POST',
     headers: buildHeaders(params.settings),
     body: JSON.stringify({
@@ -475,7 +498,7 @@ export async function requestLiveEphemeralToken(params: {
   expireTime: string;
   model: 'gemini-3.8-live' | 'gemini-3.8-live-extended-thinking';
 }> {
-  const res = await fetch('/api/live-token', {
+  const res = await apiFetch('/api/live-token', {
     method: 'POST',
     headers: buildHeaders(params.settings),
     body: JSON.stringify({

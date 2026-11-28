@@ -211,7 +211,13 @@ try {
           return { ok: false, error: String(err) };
         }
       },
-      { moduleUrl: `/assets/${pdfAsset}`, pdfBase64: makeTinyPdf().toString('base64') },
+      {
+        moduleUrl: new URL(
+          `assets/${pdfAsset}`,
+          baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`,
+        ).toString(),
+        pdfBase64: makeTinyPdf().toString('base64'),
+      },
     );
   }
   check('PDF.js module worker allowed', pdfProbe.ok, pdfProbe.error);
