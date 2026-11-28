@@ -31,10 +31,20 @@ let expectedApiOrigin = explicitExpectedApiOrigin
   ? apiOrigin(explicitExpectedApiOrigin)
   : apiOrigin(localApiBaseUrl);
 const invalidExplicitExpectedApiOrigin = Boolean(explicitExpectedApiOrigin) && !expectedApiOrigin;
+const configuredApiPath = (() => {
+  const raw = explicitExpectedApiOrigin || localApiBaseUrl;
+  if (!raw || apiOrigin(raw) !== expectedApiOrigin) return '';
+  try {
+    const pathname = new URL(raw).pathname.replace(/\/+$/, '');
+    return pathname === '/' ? '' : pathname;
+  } catch {
+    return '';
+  }
+})();
 
 // CSP source expressions can permit an origin without being byte-identical to
-// it (trailing slash, case, wildcard). Compare what the browser would allow.
-function cspSourceAllowsOrigin(source, origin) {
+// it (trailing slash, case, wildcard, 'self'). Compare what the browser allows.
+function cspSourceAllowsOrigin(source, origin, pageOrigin = '') {
   const token = source
     .trim()
     .replace(/^['"]|['"]$/g, '')
@@ -43,6 +53,13 @@ function cspSourceAllowsOrigin(source, origin) {
   const expected = origin.toLowerCase().replace(/\/+$/, '');
   if (!token || token === 'none') return false;
   if (token === '*') return true;
+  if (token === 'self') {
+    try {
+      return new URL(pageOrigin).origin.toLowerCase() === expected;
+    } catch {
+      return false;
+    }
+  }
   let expectedUrl;
   try {
     expectedUrl = new URL(expected);
@@ -59,6 +76,13 @@ function cspSourceAllowsOrigin(source, origin) {
     return new RegExp(`^${pattern}$`).test(expected);
   }
   return token === expected;
+}
+
+function isConfiguredApiRequest(url, origin, basePath) {
+  if (url.pathname.startsWith('/api/')) return true;
+  if (!origin || url.origin !== origin) return false;
+  if (basePath) return url.pathname.startsWith(`${basePath}/api/`);
+  return /(^|\/)api\//.test(url.pathname);
 }
 
 const configuredBase = process.env.PAGES_BASE_PATH || '/dokkai-jikkyo-ai/';
@@ -250,11 +274,7 @@ async function main() {
         url.origin === expectedApiOrigin &&
         url.pathname.endsWith('/api/health');
       const isApiRequest = (url) =>
-        url.pathname.startsWith('/api/') ||
-        (!expectDemo &&
-          Boolean(expectedApiOrigin) &&
-          url.origin === expectedApiOrigin &&
-          /(^|\/)api\//.test(url.pathname));
+        isConfiguredApiRequest(url, expectedApiOrigin, configuredApiPath);
       const healthExpected = !expectDemo && Boolean(expectedApiOrigin);
       page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
       page.on('request', (request) => {
@@ -319,7 +339,9 @@ async function main() {
             .filter(Boolean);
           check(
             'meta CSP allows the configured API origin',
-            connectSources.some((source) => cspSourceAllowsOrigin(source, expectedApiOrigin)),
+            connectSources.some((source) =>
+              cspSourceAllowsOrigin(source, expectedApiOrigin, origin),
+            ),
             expectedApiOrigin,
           );
         }
