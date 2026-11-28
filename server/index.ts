@@ -72,6 +72,14 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+/** Hosting platforms may normalize NODE_ENV casing/whitespace. Every production
+ *  guard must share one decision, otherwise `NODE_ENV=Production` silently
+ *  re-enables the permissive development CORS fallback and XFF trust. */
+export function isProductionEnv(nodeEnv: string | undefined): boolean {
+  return (nodeEnv ?? '').trim().toLowerCase() === 'production';
+}
+const IS_PRODUCTION = isProductionEnv(process.env.NODE_ENV);
+
 export function parseTrustProxy(value: string | undefined): boolean | number | string {
   if (!value) return false;
   const normalized = value.trim();
@@ -95,7 +103,23 @@ export function parseTrustProxy(value: string | undefined): boolean | number | s
   return false;
 }
 
-app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
+/** `true` trusts every X-Forwarded-For header, so a public client could bypass
+ *  rate limits. Production requires an explicit hop count or proxy IP. */
+export function resolveTrustProxy(
+  value: string | undefined,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): boolean | number | string {
+  const parsed = parseTrustProxy(value);
+  if (isProductionEnv(nodeEnv) && parsed === true) {
+    console.error(
+      '[reader] TRUST_PROXY=true is rejected in production (spoofable X-Forwarded-For); using false.',
+    );
+    return false;
+  }
+  return parsed;
+}
+
+app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
 
 const RATE_LIMIT_WINDOW_MS = positiveIntEnv('RATE_LIMIT_WINDOW_MS', 60_000);
 const RATE_LIMIT_RULES: Readonly<Record<string, RateLimitRule>> = {
@@ -136,9 +160,56 @@ app.use((_req, res, next) => {
   next();
 });
 
-const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
-  ? (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim())
-  : [];
+/** Production requires an explicit allowlist. Silently falling back to localhost
+ *  would either reject every real browser or accept an unintended local origin. */
+export function resolveAllowedOrigins(
+  nodeEnv: string | undefined,
+  rawOrigins: string | undefined,
+): string[] {
+  if (!isProductionEnv(nodeEnv)) return [];
+  const entries = (rawOrigins ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (entries.length === 0) {
+    console.error(
+      '[reader] CORS_ORIGINS is required in production; cross-origin API requests will be rejected.',
+    );
+    return [];
+  }
+  const allowed = new Set<string>();
+  for (const [index, origin] of entries.entries()) {
+    if (origin === '*') {
+      console.error('[reader] CORS_ORIGINS="*" is ignored because credentials are enabled.');
+      continue;
+    }
+    try {
+      const url = new URL(origin);
+      // Browsers serialize Origin without userinfo, path, query, default port or
+      // uppercase host. Store the same serialized form or a valid config would
+      // silently reject every real browser.
+      if (
+        (url.protocol === 'http:' || url.protocol === 'https:') &&
+        !url.username &&
+        !url.password
+      ) {
+        if (url.origin !== origin) {
+          console.warn(`[reader] CORS_ORIGINS entry #${index + 1} normalized to ${url.origin}`);
+        }
+        allowed.add(url.origin);
+        continue;
+      }
+    } catch {
+      // handled below
+    }
+    // Log the entry position, not the raw value: a mistaken userinfo URL could
+    // otherwise leak a credential into server logs.
+    console.error(`[reader] Invalid CORS_ORIGINS entry #${index + 1} ignored`);
+  }
+  return [...allowed];
+}
+
+const ALLOWED_ORIGINS = resolveAllowedOrigins(process.env.NODE_ENV, process.env.CORS_ORIGINS);
 
 /** Vite falls back to 5174/4174 when a port is busy, so allow any loopback port
  *  in development without reflecting arbitrary origins. */
@@ -157,7 +228,7 @@ function isDevLoopbackOrigin(origin: string): boolean {
 }
 
 // Simple request logging middleware (development only)
-if (process.env.NODE_ENV !== 'production') {
+if (!IS_PRODUCTION) {
   app.use((req, _res, next) => {
     const start = Date.now();
     _res.on('finish', () => {
@@ -173,10 +244,12 @@ if (process.env.NODE_ENV !== 'production') {
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (same-origin, curl, server-to-server)
+    // Only requests without an Origin header (curl, server-to-server) pass by
+    // default. Browsers also send Origin for same-origin POST/fetch, so a
+    // same-host UI behind a reverse proxy must be listed in CORS_ORIGINS.
     if (!origin) return callback(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    if (process.env.NODE_ENV !== 'production' && isDevLoopbackOrigin(origin)) {
+    if (!IS_PRODUCTION && isDevLoopbackOrigin(origin)) {
       return callback(null, true);
     }
     callback(new Error('Not allowed by CORS'));
@@ -609,6 +682,15 @@ if (process.env.NODE_ENV !== 'test' && process.env.API_NO_LISTEN !== '1') {
   const HOST = process.env.HOST || '127.0.0.1';
   const server = app.listen(PORT, HOST, () => {
     console.log(`[読解実況AI API] Listening on http://${HOST}:${PORT}`);
+    if (IS_PRODUCTION) {
+      console.warn(
+        '[reader] Rate limits are stored in memory: run one process or add edge/WAF rate limiting.',
+      );
+    } else if (process.env.NODE_ENV === undefined) {
+      console.warn(
+        '[reader] NODE_ENV is not set; development CORS fallback is active. Set NODE_ENV=production for deployment.',
+      );
+    }
     // Serialize GPU warmups in isolated child workers so Express /api/health always responds in <2ms
     // and CUDA (TTS) + Vulkan (Local LLM) never contend on driver initialization.
     void warmupLocalLlm().finally(() => {

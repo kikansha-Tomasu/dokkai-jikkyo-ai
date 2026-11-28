@@ -1,5 +1,5 @@
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 process.env.NODE_ENV = 'production';
 process.env.API_NO_LISTEN = '1';
@@ -11,7 +11,9 @@ process.env.RATE_LIMIT_WINDOW_MS = '600000';
 // mode still reads .env/.env.local, so a developer file must not disable the limiter.
 process.env.DISABLE_API_RATE_LIMIT = '0';
 
-const { app, parseTrustProxy } = await import('../server/index.ts');
+const { app, isProductionEnv, parseTrustProxy, resolveAllowedOrigins, resolveTrustProxy } = await import(
+  '../server/index.ts'
+);
 
 let server: Server;
 let baseUrl: string;
@@ -39,6 +41,50 @@ describe('production API configuration', () => {
     expect(parseTrustProxy('203.0.113.5')).toBe('203.0.113.5');
     expect(parseTrustProxy('10.0.0.0/8')).toBe('10.0.0.0/8');
     expect(parseTrustProxy('not-a-proxy-config')).toBe(false);
+  });
+
+  it('normalizes NODE_ENV so casing or whitespace cannot bypass production guards', () => {
+    expect(isProductionEnv('production')).toBe(true);
+    expect(isProductionEnv('Production')).toBe(true);
+    expect(isProductionEnv(' production ')).toBe(true);
+    expect(isProductionEnv(undefined)).toBe(false);
+    expect(isProductionEnv('test')).toBe(false);
+    expect(resolveTrustProxy('true', 'Production')).toBe(false);
+    expect(resolveAllowedOrigins('Production', undefined)).toEqual([]);
+  });
+
+  it('refuses to trust arbitrary X-Forwarded-For in production', () => {
+    expect(resolveTrustProxy('true', 'production')).toBe(false);
+    expect(resolveTrustProxy('1', 'production')).toBe(1);
+    expect(resolveTrustProxy('203.0.113.5', 'production')).toBe('203.0.113.5');
+    // Development can still opt into the permissive value for local debugging.
+    expect(resolveTrustProxy('true', 'development')).toBe(true);
+  });
+
+  it('requires an explicit production CORS allowlist and ignores wildcards', () => {
+    expect(resolveAllowedOrigins('production', undefined)).toEqual([]);
+    expect(resolveAllowedOrigins('production', '')).toEqual([]);
+    expect(resolveAllowedOrigins('production', '*, https://allowed.example, ftp://bad.example')).toEqual([
+      'https://allowed.example',
+    ]);
+    expect(resolveAllowedOrigins('development', undefined)).toEqual([]);
+  });
+
+  it('normalizes configured origins to the serialized form browsers send', () => {
+    expect(
+      resolveAllowedOrigins(
+        'production',
+        'https://allowed.example/, HTTPS://ALLOWED.EXAMPLE, https://allowed.example:443',
+      ),
+    ).toEqual(['https://allowed.example']);
+
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnLog = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(resolveAllowedOrigins('production', 'https://user:secret@allowed.example')).toEqual([]);
+    const logged = [...errorLog.mock.calls, ...warnLog.mock.calls].flat().join(' ');
+    expect(logged).not.toContain('secret');
+    errorLog.mockRestore();
+    warnLog.mockRestore();
   });
 
   it('allows only configured CORS origins', async () => {

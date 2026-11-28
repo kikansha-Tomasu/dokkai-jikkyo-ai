@@ -99,11 +99,17 @@ jobs:
       matrix:
         include:
           - browser: chromium
+            install: chromium
             script: test:e2e
           - browser: firefox
+            install: firefox
             script: test:e2e:firefox
           - browser: webkit
+            install: webkit
             script: test:e2e:webkit
+          - browser: chromium-mobile
+            install: chromium
+            script: test:e2e:mobile
     steps:
       - uses: actions/checkout@v4
 
@@ -114,8 +120,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Install ${{ matrix.browser }} for E2E
-        run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - name: Install ${{ matrix.install }} for E2E
+        run: npx playwright-core install --with-deps ${{ matrix.install }}
 
       - name: Start dev servers
         run: |

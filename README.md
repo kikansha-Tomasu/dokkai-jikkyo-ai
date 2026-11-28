@@ -55,6 +55,7 @@ npm run dev
 - `npm test` — Vitest 単体テスト＋API 境界テスト（不正 JSON／过大 body／不正 Content-Type／enum・画像・音声バリデーション／health／CORS／レート制限／本番設定）実行
 - `npm run test:e2e` — ヘッドレス Chromium でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` が必要。既定 URL は `http://127.0.0.1:5173` で `E2E_BASE_URL` で変更可。既定では Playwright Chromium を使用し、`E2E_USE_EDGE=1` のときのみ Windows の Edge 実行ファイルを `EDGE_PATH` から使用）
 - `npm run test:e2e:firefox` / `npm run test:e2e:webkit` — 同じシナリオを Firefox / WebKit で実行（`npx playwright-core install firefox webkit` でブラウザを事前インストール。`E2E_BROWSER=firefox|webkit` でも切替可）
+- `npm run test:e2e:mobile` — Chromium の 390×844 / coarse pointer（`hasTouch`）viewport で同じシナリオを実行し、横スクロール不在と再生ボタンへの `tap()` 到達も検証。実機ではなくエミュレーションのため、実カメラ・実タッチ・Safari/iOS、`isMobile:true` の visualViewport 不整合は別途手動確認が必要（`E2E_MOBILE=1 npm run test:e2e` でも切替可）
 - `npm run preview` — 本番ビルドを CSP 付きで配信（`/api` は 3001 へプロキシ）
 - `npm run test:preview` — 本番 preview の CSP ディレクティブを検証し、UI・blob AudioWorklet・data/blob 画像・日本語 Web フォントの実際の読み込み・PDF.js worker を確認。Gemini Live の WSS は `connect-src` 違反が出ないことを確認し、インラインスクリプトだけが実際にブロックされることを検証（`npm run preview` と API 起動が必要。ブラウザは E2E と同じく既定で Playwright Chromium、`E2E_USE_EDGE=1` のときのみ Edge）
 
@@ -68,19 +69,19 @@ LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
 
 ### CI
 
-`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit の E2E（axe 含む）を push / PR ごとに実行します。同時 push は `concurrency` で最新 run に絞り、各 job にタイムアウトを設定しています。ブラウザごとの成果物は `e2e-artifacts-<browser>`、失敗時のログは verify job が `verify-logs`、e2e job が `dev-logs-<browser>` にアップロードされます。
+`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit / モバイル viewport（Chromium）の E2E（axe 含む）を push / PR ごとに実行します。同時 push は `concurrency` で最新 run に絞り、各 job にタイムアウトを設定しています。ブラウザごとの成果物は `e2e-artifacts-<browser>`、失敗時のログは verify job が `verify-logs`、e2e job が `dev-logs-<browser>` にアップロードされます。
 
 CSP は本番 preview にのみ適用します。開発サーバーは Vite HMR とテストスクリプトの注入のため除外しています。`nosniff` / `X-Frame-Options` / `Referrer-Policy` は dev・preview・API のすべてで共通です。全チャンク共通の警告閾値を 600 kB に引き上げています（PDF 選択時のみ読み込む pdfjs チャンクが 500.15 kB / gzip 149.79 kB と既定値をわずかに超えるため）。
 
 ### API のレート制限・監視
 
-`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン）は、クライアント IP 単位のメモリレート制限を固定窓で適用します（既定の窓は 60000ms、`RATE_LIMIT_WINDOW_MS` で変更）。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` を設定してください（未設定時は `X-Forwarded-For` を信頼しません）。この制限は単一プロセス内のメモリ実装のため、複数インスタンスで公開する場合は WAF／エッジ側のレート制限も併用してください。障害時の確認手順は `RUNBOOK.md` を参照してください。
+`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン）は、クライアント IP 単位のメモリレート制限を固定窓で適用します（既定の窓は 60000ms、`RATE_LIMIT_WINDOW_MS` で変更）。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` にホップ数またはプロキシ IP を設定してください（未設定時は `X-Forwarded-For` を信頼しません。`NODE_ENV=production` で `true` を指定すると、なりすまし可能なため拒否して `false` に戻します）。この制限は単一プロセス内のメモリ実装のため、複数インスタンスで公開する場合は WAF／エッジ側のレート制限も併用してください（production 起動時に警告ログを出します）。障害時の確認手順は `RUNBOOK.md` を参照してください。
 
 すべての API レスポンスに `X-Request-ID` を付与し、エラーは `requestId`・`status`・`path` を含む構造化 JSON ログを出力します（API キー本体はログに出しません）。`/api/health` は liveness と依存コンポーネントの状態（`status` / `degradedDependencies` / `localSttError` / `hfTtsError`）を返し、`/api/ready` は readiness 用の軽量エンドポイントです。公開環境では、ここで出したログとメトリクスを外部のログ集約基盤・アラートに接続してください（アプリ内だけではアラートは発火しません）。
 
 ### 本番環境での CORS 設定
 
-`NODE_ENV=production` でバックエンドを起動する場合、API を呼び出せるオリジンは `CORS_ORIGINS` で指定します（カンマ区切り、既定値は `http://localhost:5173`）。
+`NODE_ENV=production`（大文字・前後空白は正規化）でバックエンドを起動する場合、API を呼び出せるオリジンは `CORS_ORIGINS` で指定します（カンマ区切り、必須。ブラウザが送る形式へ正規化）。未設定または `*` のときは cross-origin リクエストをすべて拒否します。Origin ヘッダーが付かない curl／サーバー間通信は継続しますが、ブラウザの same-origin POST/fetch にも Origin が付くため、UI と API を同一ホストで配信する場合も自ドメインを `CORS_ORIGINS` に含めてください。
 
 ```bash
 CORS_ORIGINS=https://your-domain.com NODE_ENV=production npm run dev

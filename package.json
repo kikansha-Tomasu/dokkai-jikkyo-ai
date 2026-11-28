@@ -17,6 +17,7 @@
     "test:e2e": "node scripts/e2e-smoke.mjs",
     "test:e2e:firefox": "node scripts/e2e-smoke.mjs --browser=firefox",
     "test:e2e:webkit": "node scripts/e2e-smoke.mjs --browser=webkit",
+    "test:e2e:mobile": "node scripts/e2e-smoke.mjs --mobile",
     "test:preview": "node scripts/preview-security-check.mjs"
   },
   "dependencies": {

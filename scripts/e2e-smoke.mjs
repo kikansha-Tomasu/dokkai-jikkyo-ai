@@ -11,6 +11,8 @@ const edgePath =
   process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 // Opt in explicitly so local runs and CI use the same browser engine.
 const useEdge = browserName === 'chromium' && process.env.E2E_USE_EDGE === '1' && fs.existsSync(edgePath);
+const mobile = process.argv.includes('--mobile') || process.env.E2E_MOBILE === '1';
+const artifactKey = `${browserName}${mobile ? '-mobile' : ''}`;
 const artifactsDir = path.resolve('artifacts');
 fs.mkdirSync(artifactsDir, { recursive: true });
 // Screenshots overwrite the same per-browser filenames on every run. Do not
@@ -46,7 +48,11 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-console.log(`[e2e] browser=${browserName} executable=${useEdge ? edgePath : browserType.executablePath()}`);
+console.log(
+  `[e2e] browser=${browserName}${mobile ? ' mobile=390x844/touch' : ''} executable=${
+    useEdge ? edgePath : browserType.executablePath()
+  }`,
+);
 const browser = await browserType.launch({
   headless: true,
   ...(browserName === 'chromium'
@@ -56,7 +62,21 @@ const browser = await browserType.launch({
       }
     : {}),
 });
-const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ja-JP' });
+const context = await browser.newContext({
+  viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+  locale: 'ja-JP',
+  ...(mobile
+    ? {
+        // Deliberately no isMobile: measured with it enabled, innerHeight=1007
+        // while visualViewport.height=844 / offsetTop=163. ScrollIntoView uses
+        // the layout viewport, so Playwright's click/tap actionability times out
+        // on a control that a real touch at the visual coordinate can reach.
+        // hasTouch still exercises the coarse-pointer 44px target CSS.
+        hasTouch: true,
+        deviceScaleFactor: 2,
+      }
+    : {}),
+});
 const page = await context.newPage();
 const pageErrors = [];
 page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
@@ -116,6 +136,18 @@ try {
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '読解実況', exact: true }).waitFor();
   check('initial page render', true);
+  if (mobile) {
+    const layout = await page.evaluate(() => ({
+      width: window.innerWidth,
+      coarse: window.matchMedia('(pointer: coarse)').matches,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }));
+    check(
+      'mobile viewport, coarse pointer, no horizontal overflow',
+      layout.width === 390 && layout.coarse && layout.overflow <= 1,
+      JSON.stringify(layout),
+    );
+  }
   await runAxe('upload');
 
   // Demo mode must be explicitly enabled before sample analysis is allowed.
@@ -182,7 +214,7 @@ try {
   await page.getByRole('button', { name: '実況を開始' }).click();
   await page.getByRole('heading', { level: 1 }).first().waitFor({ timeout: 20000 });
   check('text analysis → live studio', true);
-  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-01-live-studio.png`), fullPage: true });
+  await page.screenshot({ path: path.join(artifactsDir, `${artifactKey}-01-live-studio.png`), fullPage: true });
   await runAxe('live studio');
 
   // View-mode tabs must be reachable with arrow keys, not only a pointer.
@@ -212,10 +244,21 @@ try {
   await dockSwitcher.getByRole('button').first().click();
 
   // Playback controls must advance exactly one commentary step.
-  await page.getByRole('button', { name: /Space/ }).click();
+  const playbackToggle = page.getByRole('button', { name: /Space/ });
+  if (mobile) {
+    await page.evaluate(() => {
+      window.__touchCount = 0;
+      document.addEventListener('touchstart', () => { window.__touchCount += 1; }, { passive: true });
+    });
+    await playbackToggle.tap();
+    const touchCount = await page.evaluate(() => window.__touchCount);
+    check('mobile touch event reaches playback control', touchCount > 0, `touchstart=${touchCount}`);
+  } else {
+    await playbackToggle.click();
+  }
   await page.waitForTimeout(800);
   // Pause auto-advance before asserting manual step control.
-  await page.getByRole('button', { name: /Space/ }).click();
+  await playbackToggle.click();
   await page.waitForTimeout(250);
   const currentStepNumber = async () => {
     const label = await page.locator('[aria-current="step"]').first().getAttribute('aria-label');
@@ -249,7 +292,7 @@ try {
   const openButtons = page.getByRole('button', { name: '実況を開く' });
   const sessionCount = await openButtons.count();
   check('history contains both sessions', sessionCount >= 2, `${sessionCount} sessions`);
-  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-02-history.png`), fullPage: true });
+  await page.screenshot({ path: path.join(artifactsDir, `${artifactKey}-02-history.png`), fullPage: true });
   await runAxe('history');
   await runAxe('weakness dashboard', 'section[aria-label="弱点テクニック分析ダッシュボード"]');
   check(
@@ -294,7 +337,7 @@ try {
   check('no uncaught browser errors', pageErrors.length === 0, pageErrors.join(' | '));
 } catch (err) {
   check('E2E flow completed', false, err instanceof Error ? err.message : String(err));
-  await page.screenshot({ path: path.join(artifactsDir, `${browserName}-failure.png`), fullPage: true }).catch(() => {});
+  await page.screenshot({ path: path.join(artifactsDir, `${artifactKey}-failure.png`), fullPage: true }).catch(() => {});
 } finally {
   await browser.close();
 }
