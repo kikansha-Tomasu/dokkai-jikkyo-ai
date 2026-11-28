@@ -274,30 +274,34 @@ export function ensureWorker(): Promise<void> {
 
     proc.on('exit', (code) => {
       const reason = `Local LLM worker exited (code=${code ?? 'null'})`;
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(new Error(reason));
+      }
+      // The boot timeout clears cached state before kill() emits exit. Ignore
+      // that late event so it cannot tear down a replacement worker.
+      if (workerProc !== proc) return;
       llmLastError = reason;
       llmReady = false;
       llmLoading = false;
       workerProc = null;
       workerReadyPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(new Error(reason));
-      }
       rejectAllPending(reason);
     });
 
     proc.on('error', (err) => {
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+      if (workerProc !== proc) return;
       llmLastError = err.message;
       llmReady = false;
       llmLoading = false;
       workerProc = null;
       workerReadyPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(err);
-      }
       rejectAllPending(err.message);
     });
   });

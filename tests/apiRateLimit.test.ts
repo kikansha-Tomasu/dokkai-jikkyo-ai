@@ -1,4 +1,4 @@
-import type { Server } from 'node:http';
+import { request, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 process.env.NODE_ENV = 'test';
@@ -120,5 +120,28 @@ describe('HTTP rate limiting on mounted /api routes', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('x-ratelimit-limit')).toBeNull();
     }
+  });
+
+  it('rejects a smuggled body on /api/health before any JSON parsing', async () => {
+    const body = '{"broken":';
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(
+        `${baseUrl}/api/health`,
+        {
+          method: 'GET',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(body),
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+    expect(status).toBe(413);
   });
 });

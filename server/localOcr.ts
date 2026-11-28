@@ -137,24 +137,28 @@ function ensureWorker(): Promise<void> {
 
     proc.on('exit', (code) => {
       const reason = `Local OCR worker exited (code=${code ?? 'null'})`;
-      workerProc = null;
-      workerReadyPromise = null;
+      clearTimeout(bootTimer);
       if (!settled) {
         settled = true;
-        clearTimeout(bootTimer);
         reject(new Error(reason));
       }
+      // Ignore a late exit from the timed-out boot so it cannot kill a
+      // replacement worker spawned in the meantime.
+      if (workerProc !== proc) return;
+      workerProc = null;
+      workerReadyPromise = null;
       rejectAllPending(reason);
     });
 
     proc.on('error', (err) => {
-      workerProc = null;
-      workerReadyPromise = null;
+      clearTimeout(bootTimer);
       if (!settled) {
         settled = true;
-        clearTimeout(bootTimer);
         reject(err);
       }
+      if (workerProc !== proc) return;
+      workerProc = null;
+      workerReadyPromise = null;
       rejectAllPending(err.message);
     });
   });

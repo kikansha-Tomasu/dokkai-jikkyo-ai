@@ -179,30 +179,34 @@ function ensureWorker(): Promise<void> {
 
     proc.on('exit', (code) => {
       const reason = `SBV2 worker exited (code=${code ?? 'null'})`;
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(new Error(reason));
+      }
+      // A timed-out boot emits exit after its cache was cleared. Do not let
+      // that stale event reset a replacement worker's state.
+      if (workerProc !== proc) return;
       sbv2LastError = reason;
       sbv2WarmReady = false;
       loadedSbv2Speakers = [];
       workerProc = null;
       workerReadyPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(new Error(reason));
-      }
       rejectAllPending(reason);
     });
 
     proc.on('error', (err) => {
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+      if (workerProc !== proc) return;
       sbv2LastError = err.message;
       sbv2WarmReady = false;
       loadedSbv2Speakers = [];
       workerProc = null;
       workerReadyPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(err);
-      }
       rejectAllPending(err.message);
     });
   });

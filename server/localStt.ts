@@ -147,30 +147,34 @@ function ensureSttWorker(): Promise<void> {
 
     proc.on('exit', (code) => {
       const reason = `Local STT worker exited (code=${code ?? 'null'})`;
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(new Error(reason));
+      }
+      // A timed-out boot clears sttProc before kill() emits exit; that late
+      // event must not clear a replacement worker started afterwards.
+      if (sttProc !== proc) return;
       sttLastError = reason;
       sttReady = false;
       sttLoading = false;
       sttProc = null;
       sttBootPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(new Error(reason));
-      }
       rejectAllPending(reason);
     });
 
     proc.on('error', (err) => {
+      clearTimeout(bootTimer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+      if (sttProc !== proc) return;
       sttLastError = err.message;
       sttReady = false;
       sttLoading = false;
       sttProc = null;
       sttBootPromise = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(bootTimer);
-        reject(err);
-      }
       rejectAllPending(err.message);
     });
   });

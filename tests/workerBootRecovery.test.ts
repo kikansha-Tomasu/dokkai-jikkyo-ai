@@ -24,7 +24,9 @@ describe('local LLM worker boot recovery', () => {
       proc.killed = false;
       proc.kill = () => {
         proc.killed = true;
-        proc.emit('exit', null);
+        // Real child processes emit `exit` asynchronously, after kill() returns.
+        // Mirroring that ordering is what the stale-exit guard relies on.
+        queueMicrotask(() => proc.emit('exit', null));
         return true;
       };
       return proc;
@@ -43,6 +45,42 @@ describe('local LLM worker boot recovery', () => {
         await assertion;
         expect(spawnMock).toHaveBeenCalledTimes(attempt);
       }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a late exit/error from a timed-out worker after a replacement spawns', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = ensureWorker();
+      const firstAssertion = expect(first).rejects.toThrow(/boot timed out/);
+      const firstProc = spawnMock.mock.results[0].value as EventEmitter & {
+        emit: (event: string, ...args: unknown[]) => boolean;
+      };
+      await vi.advanceTimersByTimeAsync(30_000);
+      await firstAssertion;
+      await Promise.resolve(); // let the killed worker's late exit land
+
+      const second = ensureWorker();
+      const secondProc = spawnMock.mock.results[1].value as EventEmitter & {
+        emit: (event: string, ...args: unknown[]) => boolean;
+        killed: boolean;
+      };
+
+      // Both late events belong to the first worker and must not clear the
+      // replacement's cached proc/promise.
+      firstProc.emit('exit', null);
+      firstProc.emit('error', new Error('late stale error'));
+
+      const reused = ensureWorker();
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      expect(reused).toBe(second);
+      expect(secondProc.killed).toBe(false);
+
+      const secondAssertion = expect(second).rejects.toThrow(/exited/);
+      secondProc.emit('exit', 0);
+      await secondAssertion;
     } finally {
       vi.useRealTimers();
     }

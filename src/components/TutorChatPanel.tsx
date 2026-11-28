@@ -3,6 +3,7 @@ import { askTutorChatRequest, shouldUseLiveApi, type ServerHealth } from '@/lib/
 import { preferredScrollBehavior } from '@/lib/autoScroll.ts';
 import {
   GeminiLiveTutorClient,
+  LiveConnectCancelledError,
   type LiveConnectionState,
 } from '@/lib/geminiLiveClient.ts';
 import { LocalLiveTutorClient } from '@/lib/localLiveClient.ts';
@@ -225,19 +226,36 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
       const client = new GeminiLiveTutorClient({
         onStateChange: (st) => {
+          if (liveClientRef.current !== client) return;
           setLiveState(st);
           if (st === 'disconnected') {
             setLiveCallMode('off');
           }
         },
-        onUserInterimTranscript: (txt) => setLiveUserInterim(txt),
-        onAiInterimTranscript: (txt) => setLiveAiInterim(txt),
-        onTurnFinalized: (turn) => appendLiveTurnToHistory(turn),
-        onMicLevel: (lvl) => setMicLevel(lvl),
-        onAiLevel: (lvl) => setAiLevel(lvl),
-        onJumpToStep: (stepNum) => onJumpToStep(stepNum),
-        onSwitchViewMode: (m) => onSwitchViewMode?.(m),
-        onError: (msg) => setErrorMsg(msg),
+        onUserInterimTranscript: (txt) => {
+          if (liveClientRef.current === client) setLiveUserInterim(txt);
+        },
+        onAiInterimTranscript: (txt) => {
+          if (liveClientRef.current === client) setLiveAiInterim(txt);
+        },
+        onTurnFinalized: (turn) => {
+          if (liveClientRef.current === client) appendLiveTurnToHistory(turn);
+        },
+        onMicLevel: (lvl) => {
+          if (liveClientRef.current === client) setMicLevel(lvl);
+        },
+        onAiLevel: (lvl) => {
+          if (liveClientRef.current === client) setAiLevel(lvl);
+        },
+        onJumpToStep: (stepNum) => {
+          if (liveClientRef.current === client) onJumpToStep(stepNum);
+        },
+        onSwitchViewMode: (m) => {
+          if (liveClientRef.current === client) onSwitchViewMode?.(m);
+        },
+        onError: (msg) => {
+          if (liveClientRef.current === client) setErrorMsg(msg);
+        },
       });
 
       liveClientRef.current = client;
@@ -249,9 +267,13 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
           currentStepNumber: currentStep?.stepNumber ?? 1,
         });
         setLiveModelLabel(model);
-      } catch {
-        liveClientRef.current = null;
-        setLiveCallMode('off');
+      } catch (err) {
+        // A superseded connect may reject after a newer one has taken over.
+        if (err instanceof LiveConnectCancelledError) return;
+        if (liveClientRef.current === client) {
+          liveClientRef.current = null;
+          setLiveCallMode('off');
+        }
       }
       return;
     }

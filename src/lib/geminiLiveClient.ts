@@ -29,6 +29,14 @@ export interface LiveTutorCallbacks {
   onError: (message: string) => void;
 }
 
+/** Raised when a connect was superseded by disconnect() or a newer connect(). */
+export class LiveConnectCancelledError extends Error {
+  constructor() {
+    super('Gemini Live 接続がキャンセルされました。');
+    this.name = 'LiveConnectCancelledError';
+  }
+}
+
 /**
  * Builds the system prompt for Gemini 3.8 Live voice tutoring grounded in the active exam sheet.
  */
@@ -61,7 +69,7 @@ ${ctx}`;
  */
 export class GeminiLiveTutorClient {
   private liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
-  private mic = new PcmMicCapture();
+  private mic: PcmMicCapture | null = null;
   private playback: PcmPlaybackQueue;
   private callbacks: LiveTutorCallbacks;
   private activeModel: GeminiLiveModelId = 'gemini-3.8-live';
@@ -101,7 +109,12 @@ export class GeminiLiveTutorClient {
     this.callbacks.onStateChange('connecting');
 
     const isStale = (): boolean => generation !== this.connectGeneration || this.isDisconnecting;
-    const cancelled = (): Error => new Error('Gemini Live 接続がキャンセルされました。');
+    const cancelled = (): Error => new LiveConnectCancelledError();
+
+    // Each connect owns its own microphone. A stale connect finishing after a
+    // newer one started must only stop its own capture, never the newer one.
+    const mic = new PcmMicCapture();
+    this.mic = mic;
 
     try {
       // 1. Provision short-lived ephemeral token from our backend
@@ -231,7 +244,7 @@ export class GeminiLiveTutorClient {
       this.liveSession = session;
 
       // 3. Start streaming 16kHz PCM microphone audio to Gemini Live
-      await this.mic.start({
+      await mic.start({
         onChunkBase64: (base64Pcm) => {
           if (!this.liveSession || this.isDisconnecting) return;
           try {
@@ -249,7 +262,7 @@ export class GeminiLiveTutorClient {
       });
 
       if (isStale()) {
-        await this.mic.stop();
+        await mic.stop();
         throw cancelled();
       }
       return { model };
@@ -393,7 +406,7 @@ export class GeminiLiveTutorClient {
   }
 
   setMuted(muted: boolean): void {
-    this.mic.setMuted(muted);
+    this.mic?.setMuted(muted);
     if (muted && this.liveSession) {
       try {
         // Hybrid VAD best practice: signal stream pause so server finalizes turn quickly
@@ -413,7 +426,9 @@ export class GeminiLiveTutorClient {
     this.connectGeneration++;
     this.isDisconnecting = true;
     this.flushPendingTurn();
-    await this.mic.stop();
+    const mic = this.mic;
+    this.mic = null;
+    await mic?.stop();
     await this.playback.close();
 
     if (this.liveSession) {

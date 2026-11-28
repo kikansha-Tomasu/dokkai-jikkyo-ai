@@ -336,7 +336,27 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '35mb' }));
+function hasRequestBody(req: express.Request): boolean {
+  const contentLength = req.headers['content-length'];
+  if (contentLength !== undefined && Number(contentLength) > 0) return true;
+  return req.headers['transfer-encoding'] !== undefined;
+}
+
+// Probe endpoints must stay cheap: skip the 35 MB JSON parser entirely and
+// reject clients that try to smuggle a body into a GET request.
+const jsonBodyParser = express.json({ limit: '35mb' });
+app.use((req, res, next) => {
+  const route = normalizedApiRoute(req);
+  if (req.method === 'GET' && (route === '/api/health' || route === '/api/ready')) {
+    if (hasRequestBody(req)) {
+      sendClientError(req, res, 413, 'このエンドポイントはリクエストボディを受け付けません。');
+      return;
+    }
+    next();
+    return;
+  }
+  jsonBodyParser(req, res, next);
+});
 
 function extractApiKey(req: express.Request): string {
   const headerKey = req.header('x-gemini-api-key');
