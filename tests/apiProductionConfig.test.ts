@@ -11,9 +11,8 @@ process.env.RATE_LIMIT_WINDOW_MS = '600000';
 // mode still reads .env/.env.local, so a developer file must not disable the limiter.
 process.env.DISABLE_API_RATE_LIMIT = '0';
 
-const { app, isProductionEnv, parseTrustProxy, resolveAllowedOrigins, resolveTrustProxy } = await import(
-  '../server/index.ts'
-);
+const { app, isProductionEnv, isTestEnv, parseTrustProxy, resolveAllowedOrigins, resolveTrustProxy } =
+  await import('../server/index.ts');
 
 let server: Server;
 let baseUrl: string;
@@ -47,10 +46,24 @@ describe('production API configuration', () => {
     expect(isProductionEnv('production')).toBe(true);
     expect(isProductionEnv('Production')).toBe(true);
     expect(isProductionEnv(' production ')).toBe(true);
-    expect(isProductionEnv(undefined)).toBe(false);
+    // Secure by default: missing/unknown values must never unlock dev CORS.
+    expect(isProductionEnv(undefined)).toBe(true);
+    expect(isProductionEnv('')).toBe(true);
+    expect(isProductionEnv('staging')).toBe(true);
+    expect(isProductionEnv('development')).toBe(false);
     expect(isProductionEnv('test')).toBe(false);
+    expect(isTestEnv(' TEST ')).toBe(true);
     expect(resolveTrustProxy('true', 'Production')).toBe(false);
     expect(resolveAllowedOrigins('Production', undefined)).toEqual([]);
+  });
+
+  it('requires an allowlist and rejects spoofable proxy config when NODE_ENV is missing', () => {
+    expect(resolveAllowedOrigins(undefined, undefined)).toEqual([]);
+    expect(resolveAllowedOrigins('  ', 'http://localhost:5173')).toEqual([
+      'http://localhost:5173',
+    ]);
+    expect(resolveTrustProxy('true', undefined)).toBe(false);
+    expect(resolveTrustProxy('1', undefined)).toBe(1);
   });
 
   it('refuses to trust arbitrary X-Forwarded-For in production', () => {

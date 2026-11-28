@@ -132,6 +132,74 @@ async function dialogEdge(which, action) {
   );
 }
 
+/** Chromium's isMobile emulation can report a layout viewport taller than the
+ *  visual viewport (measured 1007 vs 844 with offsetTop 163 in some runs).
+ *  Playwright's click()/tap() actionability uses layout coordinates, so it can
+ *  time out on a control a real touch reaches. Verify reachability with the
+ *  offset-corrected visual coordinate. Headless CI often reports no toolbar
+ *  offset, so the log records whether the mismatch itself was reproduced. */
+async function checkMobileVisualViewportReachability() {
+  const vpContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'ja-JP',
+  });
+  try {
+    const vpPage = await vpContext.newPage();
+    await vpPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    const trigger = vpPage.getByRole('button', { name: 'AI・音声設定' });
+    await trigger.waitFor();
+    await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+
+    const metrics = await trigger.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const visualHeight = vv?.height ?? window.innerHeight;
+      const visualWidth = vv?.width ?? window.innerWidth;
+      const offsetTop = vv?.offsetTop ?? 0;
+      const offsetLeft = vv?.offsetLeft ?? 0;
+      const x = rect.left + rect.width / 2 - offsetLeft;
+      const visualY = rect.top + rect.height / 2 - offsetTop;
+      return {
+        innerHeight: window.innerHeight,
+        visualHeight,
+        offsetTop,
+        offsetLeft,
+        // Headless CI usually reports no toolbar offset; make that explicit so
+        // the log does not imply the offset-corrected path was exercised.
+        mismatchReproduced:
+          window.innerHeight !== visualHeight || offsetTop !== 0 || offsetLeft !== 0,
+        x: Math.round(x),
+        visualY: Math.round(visualY),
+        insideVisualViewport:
+          x >= 0 && x <= visualWidth && visualY >= 0 && visualY <= visualHeight,
+      };
+    });
+    await vpPage.evaluate(() => {
+      window.__vvTouchCount = 0;
+      document.addEventListener('touchstart', () => { window.__vvTouchCount += 1; }, { passive: true });
+    });
+    await vpPage.touchscreen.tap(metrics.x, metrics.visualY);
+    await vpPage.getByRole('dialog').waitFor({ timeout: 10000 });
+    const touches = await vpPage.evaluate(() => window.__vvTouchCount);
+    check(
+      'isMobile visualViewport touch reaches control',
+      metrics.insideVisualViewport && touches > 0,
+      JSON.stringify({ ...metrics, touches }),
+    );
+  } catch (err) {
+    check(
+      'isMobile visualViewport touch reaches control',
+      false,
+      err instanceof Error ? err.message : String(err),
+    );
+  } finally {
+    await vpContext.close();
+  }
+}
+
 try {
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '読解実況', exact: true }).waitFor();
@@ -244,6 +312,13 @@ try {
   await dockSwitcher.getByRole('button').first().click();
 
   // Playback controls must advance exactly one commentary step.
+  const currentStepNumber = async () => {
+    const label = await page.locator('[aria-current="step"]').first().getAttribute('aria-label');
+    return Number(label?.match(/ステップ(\d+):/)?.[1] ?? NaN);
+  };
+  const totalSteps = await page.locator('button[aria-label^="ステップ"]').count();
+  check('playback exposes multiple steps', totalSteps > 1, `${totalSteps} steps`);
+  await page.evaluate(() => { window.__pauseObserved = false; });
   const playbackToggle = page.getByRole('button', { name: /Space/ });
   if (mobile) {
     await page.evaluate(() => {
@@ -256,25 +331,60 @@ try {
   } else {
     await playbackToggle.click();
   }
-  await page.waitForTimeout(800);
-  // Pause auto-advance before asserting manual step control.
-  await playbackToggle.click();
-  await page.waitForTimeout(250);
-  const currentStepNumber = async () => {
-    const label = await page.locator('[aria-current="step"]').first().getAttribute('aria-label');
-    return Number(label?.match(/ステップ(\d+):/)?.[1] ?? NaN);
-  };
+  // Observe the playing state and pause in the same browser evaluation so a
+  // slow CI runner cannot let auto-advance finish before the pause lands.
+  await page.waitForFunction(
+    () => {
+      const button = Array.from(document.querySelectorAll('button')).find((el) =>
+        (el.getAttribute('aria-label') ?? '').startsWith('一時停止'),
+      );
+      if (!button) return false;
+      window.__pauseObserved = true;
+      button.click();
+      return true;
+    },
+    undefined,
+    { timeout: 10000 },
+  );
+  const pauseObserved = await page.evaluate(() => window.__pauseObserved === true);
+  const pauseHidden = (await page.getByRole('button', { name: /一時停止/ }).count()) === 0;
+  check(
+    'playback enters and leaves playing state',
+    pauseObserved && pauseHidden,
+    `observed=${pauseObserved}, hidden=${pauseHidden}`,
+  );
+  const pausedLabel = (await playbackToggle.getAttribute('aria-label')) ?? '';
+  check('pause exposes a non-playing control', /再開|実況再生|最初から再生/.test(pausedLabel), pausedLabel);
+
+  // Reset to the first step so manual advance cannot be affected by any
+  // auto-advance that happened before the pause click.
+  const firstStepButton = page.getByRole('button', { name: '最初のステップへ' });
+  if (!(await firstStepButton.isDisabled())) await firstStepButton.click();
+  await page.waitForFunction(
+    () => (document.querySelector('[aria-current="step"]')?.getAttribute('aria-label') ?? '').startsWith('ステップ1:'),
+    undefined,
+    { timeout: 10000 },
+  );
   const stepBefore = await currentStepNumber();
   const bulletsBefore = await page.getByTestId('step-bullet-list').innerText();
   await page.getByRole('button', { name: '次のステップへ (右矢印)' }).click();
-  await page.waitForTimeout(150);
+  await page.waitForFunction(
+    (before) => {
+      const active = document.querySelector('[aria-current="step"]');
+      const label = active?.getAttribute('aria-label') ?? '';
+      const step = Number(label.match(/ステップ(\d+):/)?.[1] ?? NaN);
+      return step === before + 1;
+    },
+    stepBefore,
+    { timeout: 10000 },
+  );
   const stepAfter = await currentStepNumber();
   const bulletsAfter = await page.getByTestId('step-bullet-list').innerText();
   check(
-    'playback + step navigation',
+    'playback + step navigation advances exactly one step',
     Number.isFinite(stepBefore) &&
       Number.isFinite(stepAfter) &&
-      stepAfter > stepBefore &&
+      stepAfter === stepBefore + 1 &&
       bulletsAfter.length > 0 &&
       bulletsAfter !== bulletsBefore,
     `step ${stepBefore} → ${stepAfter} / ${bulletsAfter.slice(0, 20)}`,
@@ -333,6 +443,8 @@ try {
     focusAfter !== focusBefore && (activeTag === 'BUTTON' || activeTag === 'A'),
     activeTag ?? 'none',
   );
+
+  if (mobile) await checkMobileVisualViewportReachability();
 
   check('no uncaught browser errors', pageErrors.length === 0, pageErrors.join(' | '));
 } catch (err) {

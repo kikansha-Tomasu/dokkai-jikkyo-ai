@@ -25,7 +25,7 @@ flowchart LR
    - `prompts.ts`: 4科目別の入試読解プロトコル（接続詞・対比・敬語方向・再読文字/反語・SVOC/Paraphrase）および個別指導チューター指針を明文化。
    - `normalizer.ts`: AI出力の座標クランプ（`0..1000`）、反転補正、ID補完、配点上限クランプを保証。
    - `localOcr.ts` / `localLlm.ts` / `localStt.ts` / `hfTts.ts`: API キー不要のローカル経路（OCR・llama.cpp・Whisper・Hugging Face TTS）。GPU 処理は子プロセスワーカーに分離し、待ちキュー上限とタイムアウトで Express を保護。
-   - `httpValidation.ts` / `httpErrors.ts` / `rateLimit.ts`: JSON オブジェクト・enum・画像 data URL・音声 base64 の検証、内部文言を漏らさないエラー分類（Gemini 由来の認証／割当エラーだけに固有の案内を付与）、IP 単位の固定窓レート制限。全 `/api/*` に `X-Request-ID` と構造化エラーログを付与。本番判定は `NODE_ENV` を trim + lowercase して共有し、`CORS_ORIGINS` の明示許可（ブラウザ形式へ正規化）を必須とします。未設定時は cross-origin を fail-close（Origin ヘッダー無しのサーバー間通信は継続。ブラウザの same-origin POST/fetch は Origin を送るため許可リストが必要）、`TRUST_PROXY=true` は拒否、メモリレート制限の単一プロセス前提を起動警告で明示。開発は loopback の任意ポートを許可。
+   - `httpValidation.ts` / `httpErrors.ts` / `rateLimit.ts`: JSON オブジェクト・enum・画像 data URL・音声 base64 の検証、内部文言を漏らさないエラー分類（Gemini 由来の認証／割当エラーだけに固有の案内を付与）、IP 単位の固定窓レート制限。全 `/api/*` に `X-Request-ID` と構造化エラーログを付与。環境判定は `NODE_ENV` を trim + lowercase して共有し、明示的な `development` / `test` 以外はすべて本番扱い（secure by default）とします。`CORS_ORIGINS` の明示許可（ブラウザ形式へ正規化）を必須とし、`NODE_ENV` 未設定・空・未知値でも cross-origin を fail-close（Origin ヘッダー無しのサーバー間通信は継続。ブラウザの same-origin POST/fetch は Origin を送るため許可リストが必要）、`TRUST_PROXY=true` は拒否、メモリレート制限の単一プロセス前提を起動警告で明示。ローカル開発では `scripts/dev-api.mjs` が `NODE_ENV` 未設定時（および `test` 指定時）に development を設定して loopback の任意ポートを許可します。明示的な production / 空 / 未知値は保持され、そのまま本番ガードが働きます。dotenv 読み込み後もランタイムの `NODE_ENV` を復元するため、`.env.local` から開発モードが漏れ出すことはありません。
    - `/api/health` は liveness＋依存状態、`/api/ready` は readiness を公開。アラート発火はデプロイ先の監視基盤側で設定する。
 
 3. **`src/lib/` — ジオメトリ・テキスト区間分割・採点・Live音声ストリーミング・弱点分析エンジン**

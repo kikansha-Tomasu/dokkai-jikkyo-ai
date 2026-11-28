@@ -54,12 +54,38 @@ import {
 } from './httpValidation.ts';
 import { RateLimiter, type RateLimitRule } from './rateLimit.ts';
 
-// Tests configure their own environment. Loading a developer's .env.local here
-// would silently change rate limits, CORS and API keys between machines.
-if (process.env.NODE_ENV !== 'test') {
+/** Hosting platforms may normalize NODE_ENV casing/whitespace. Every guard
+ *  (CORS, trust proxy, logging, dotenv isolation) must share one decision. */
+export function normalizeNodeEnv(nodeEnv: string | undefined): string {
+  return (nodeEnv ?? '').trim().toLowerCase();
+}
+
+export function isTestEnv(nodeEnv: string | undefined): boolean {
+  return normalizeNodeEnv(nodeEnv) === 'test';
+}
+
+/** Secure by default: only an explicitly opted-in development/test runtime may
+ *  use the permissive loopback CORS fallback. A missing or unrecognized
+ *  NODE_ENV is treated as production, so a forgotten deployment variable can
+ *  never silently unlock cross-origin access. */
+export function isProductionEnv(nodeEnv: string | undefined): boolean {
+  const value = normalizeNodeEnv(nodeEnv);
+  return value !== 'development' && value !== 'test';
+}
+
+/** Snapshot the runtime value before dotenv. A developer's .env.local must
+ *  supply API settings, never silently downgrade the process to development
+ *  and re-enable permissive CORS. */
+const RUNTIME_NODE_ENV = process.env.NODE_ENV;
+
+export function loadEnvironmentFiles(runtimeNodeEnv: string | undefined = process.env.NODE_ENV): void {
+  if (isTestEnv(runtimeNodeEnv) || process.env.API_SKIP_DOTENV === '1') return;
   dotenv.config({ path: '.env.local' });
   dotenv.config();
+  if (runtimeNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = runtimeNodeEnv;
 }
+loadEnvironmentFiles(RUNTIME_NODE_ENV);
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -72,12 +98,6 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
-/** Hosting platforms may normalize NODE_ENV casing/whitespace. Every production
- *  guard must share one decision, otherwise `NODE_ENV=Production` silently
- *  re-enables the permissive development CORS fallback and XFF trust. */
-export function isProductionEnv(nodeEnv: string | undefined): boolean {
-  return (nodeEnv ?? '').trim().toLowerCase() === 'production';
-}
 const IS_PRODUCTION = isProductionEnv(process.env.NODE_ENV);
 
 export function parseTrustProxy(value: string | undefined): boolean | number | string {
@@ -678,7 +698,7 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 /** Exported for route-level tests; importing this module in test mode never binds a port. */
 export { app };
 
-if (process.env.NODE_ENV !== 'test' && process.env.API_NO_LISTEN !== '1') {
+if (!isTestEnv(process.env.NODE_ENV) && process.env.API_NO_LISTEN !== '1') {
   const HOST = process.env.HOST || '127.0.0.1';
   const server = app.listen(PORT, HOST, () => {
     console.log(`[読解実況AI API] Listening on http://${HOST}:${PORT}`);
@@ -686,10 +706,11 @@ if (process.env.NODE_ENV !== 'test' && process.env.API_NO_LISTEN !== '1') {
       console.warn(
         '[reader] Rate limits are stored in memory: run one process or add edge/WAF rate limiting.',
       );
-    } else if (process.env.NODE_ENV === undefined) {
-      console.warn(
-        '[reader] NODE_ENV is not set; development CORS fallback is active. Set NODE_ENV=production for deployment.',
-      );
+      if (normalizeNodeEnv(process.env.NODE_ENV) === '') {
+        console.warn(
+          '[reader] NODE_ENV is unset or empty; secure-by-default guards are active (loopback CORS disabled). Set NODE_ENV=development only for local development.',
+        );
+      }
     }
     // Serialize GPU warmups in isolated child workers so Express /api/health always responds in <2ms
     // and CUDA (TTS) + Vulkan (Local LLM) never contend on driver initialization.
