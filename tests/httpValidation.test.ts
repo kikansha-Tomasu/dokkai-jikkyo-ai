@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HttpError, formatError } from '../server/httpErrors.ts';
+import { HttpError, formatError, tagGeminiError } from '../server/httpErrors.ts';
 import { LocalLlmBusyError } from '../server/localLlm.ts';
 import {
   parseAiProvider,
@@ -53,20 +53,50 @@ describe('HTTP error classification', () => {
     );
   });
 
-  it('turns key/auth failures into actionable 401 guidance without echoing SDK details', () => {
-    const missing = formatError(
-      new Error('GEMINI_API_KEY が設定されていません。AI・音声設定から入力してください。'),
+  it('turns Gemini key/auth failures into actionable 401 guidance without echoing SDK details', () => {
+    const missing = new Error(
+      'GEMINI_API_KEY が設定されていません。AI・音声設定から入力してください。',
     );
-    expect(missing.status).toBe(401);
-    expect(missing.message).toContain('AI・音声設定');
+    tagGeminiError(missing);
+    const missingResult = formatError(missing);
+    expect(missingResult.status).toBe(401);
+    expect(missingResult.message).toContain('AI・音声設定');
 
-    const invalid = formatError(
-      Object.assign(new Error('Gemini API key not valid. Please pass a valid API key.'), {
-        status: 400,
-      }),
+    const invalid = Object.assign(
+      new Error('Gemini API key not valid. Please pass a valid API key.'),
+      { status: 400 },
     );
-    expect(invalid.status).toBe(401);
-    expect(invalid.message).not.toContain('not valid');
+    tagGeminiError(invalid);
+    const invalidResult = formatError(invalid);
+    expect(invalidResult.status).toBe(401);
+    expect(invalidResult.message).not.toContain('not valid');
+  });
+
+  it('does not blame Gemini for unrelated 4xx errors that merely mention keys or 429', () => {
+    const hfQuota = new Error('Hugging Face ボイス埋め込みの利用上限 (429) に達しました');
+    expect(formatError(hfQuota)).toEqual({
+      status: 429,
+      message: 'リクエストが多すぎます。少し待ってから再試行してください。',
+    });
+    expect(formatError(hfQuota).message).not.toContain('Gemini');
+
+    const diskError = Object.assign(new Error('local disk quota exceeded'), { status: 400 });
+    expect(formatError(diskError)).toEqual({
+      status: 400,
+      message: 'リクエストを処理できませんでした。',
+    });
+
+    const forbidden = Object.assign(new Error('forbidden'), { status: 403 });
+    expect(formatError(forbidden)).toEqual({
+      status: 403,
+      message: 'リクエストを処理できませんでした。',
+    });
+
+    const overloaded = Object.assign(new Error('worker saturated'), { status: 429 });
+    expect(formatError(overloaded)).toEqual({
+      status: 429,
+      message: 'リクエストが多すぎます。少し待ってから再試行してください。',
+    });
   });
 
   it('uses a neutral message for unknown 4xx statuses', () => {

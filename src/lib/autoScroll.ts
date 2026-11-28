@@ -162,6 +162,12 @@ export interface ScrollToClientPointOptions {
   allowWindow?: boolean;
 }
 
+/** 'auto' for users who requested reduced motion; 'smooth' otherwise. */
+export function preferredScrollBehavior(): ScrollBehavior {
+  if (typeof window === 'undefined') return 'auto';
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 /**
  * Shared DOM executor that brings a viewport point `(eyeClientX, eyeClientY)` into view
  * across both an optional inner scrollable container and the outer browser window
@@ -181,10 +187,7 @@ export function scrollViewportToClientPoint({
     return { scrolledInner: false, scrolledWindow: false };
   }
 
-  const prefersReducedMotion = Boolean(
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-  );
-  const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+  const behavior = preferredScrollBehavior();
 
   let scrolledInner = false;
   let scrolledWindow = false;

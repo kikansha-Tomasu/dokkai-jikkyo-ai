@@ -35,6 +35,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  /** Invalidated by every stop/restart so a late getUserMedia cannot revive the camera. */
+  const cameraRequestRef = useRef(0);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraReady, setCameraReady] = useState(false);
@@ -48,6 +50,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const [lastCorrectionInfo, setLastCorrectionInfo] = useState<string | null>(null);
 
   const stopStream = useCallback(() => {
+    cameraRequestRef.current += 1;
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
         track.stop();
@@ -63,6 +66,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const startCamera = useCallback(
     async (mode: 'environment' | 'user') => {
       stopStream();
+      const requestId = cameraRequestRef.current;
       setErrorMsg(null);
 
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -91,13 +95,19 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           });
         }
 
+        if (requestId !== cameraRequestRef.current) {
+          for (const track of stream.getTracks()) track.stop();
+          return;
+        }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play();
+          await videoRef.current.play().catch(() => undefined);
         }
+        if (requestId !== cameraRequestRef.current) return;
         setCameraReady(true);
       } catch (err) {
+        if (requestId !== cameraRequestRef.current) return;
         const msg = err instanceof Error ? err.message : '';
         if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('denied') || msg.includes('NotAllowed')) {
           setErrorMsg('カメラへのアクセスが拒否されました。ブラウザのカメラ権限を許可してから再試行してください。');
@@ -174,6 +184,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           label: `カメラ撮影_${prev.length + 1}.png`,
         },
       ]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '撮影画像の補正に失敗しました。');
     } finally {
       setIsProcessingShot(false);
     }
@@ -292,6 +304,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               </div>
             )}
           </div>
+
+          {cameraReady && errorMsg && (
+            <div role="alert" className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]">
+              {errorMsg}
+            </div>
+          )}
 
           {/* Document Scan Optimization Controls */}
           <div className="mt-4 rounded-2xl border border-[#EFEAE0] bg-[#FAF8F4] p-3.5 text-xs">

@@ -5,6 +5,7 @@ import { LiveStudio } from '@/components/LiveStudio.tsx';
 import { SettingsModal } from '@/components/SettingsModal.tsx';
 import { UploadWorkspace } from '@/components/UploadWorkspace.tsx';
 import { checkServerHealth, type ServerHealth } from '@/lib/api.ts';
+import { preferredScrollBehavior } from '@/lib/autoScroll.ts';
 import {
   deleteSessionFromHistory,
   loadHistory,
@@ -59,7 +60,7 @@ export const App: React.FC = () => {
     const nextHistory = persistSession(session);
     setHistory(nextHistory);
     setActiveSession(session);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   const handleUpdateActiveSession = (updated: ExamSession) => {
@@ -72,13 +73,13 @@ export const App: React.FC = () => {
     setDrillPreset(preset);
     setActiveSession(null);
     setActiveTab('generate');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   const handleSelectTab = (tab: MainTab) => {
     setActiveSession(null);
     setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   };
 
   return (
@@ -148,7 +149,7 @@ export const App: React.FC = () => {
             sessions={history}
             onOpenSession={(s) => {
               setActiveSession(s);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
             }}
             onDeleteSession={(id) => setHistory(deleteSessionFromHistory(id))}
             onStartWeaknessDrill={handleStartWeaknessDrill}

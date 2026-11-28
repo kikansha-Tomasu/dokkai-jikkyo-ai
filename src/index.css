@@ -226,11 +226,40 @@
   animation: activeHalo 2.2s ease-in-out infinite;
 }
 
+/* Touch targets: apply only to coarse pointers so dense desktop exam layouts
+ * keep their intended spacing while phones get WCAG 2.5.5-sized controls. */
+@media (pointer: coarse) {
+  button:not(:disabled):not(.vertical-underline-badge),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  input[type="text"]:not(:disabled),
+  input[type="search"]:not(:disabled),
+  textarea:not(:disabled) {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pen-draw,
   .animate-pop-badge,
   .animate-active-halo {
     animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

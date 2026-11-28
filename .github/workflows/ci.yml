@@ -5,12 +5,17 @@ on:
     branches: ['**']
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +40,8 @@ jobs:
 
       - name: Start API server
         run: |
-          npm run dev:server > /tmp/dokkai-api.log 2>&1 &
+          setsid npm run dev:server > /tmp/dokkai-api.log 2>&1 &
+          echo $! > /tmp/dokkai-api.pid
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:3001/api/health >/dev/null; then
               exit 0
@@ -47,7 +53,8 @@ jobs:
 
       - name: Start production preview
         run: |
-          npm run preview > /tmp/dokkai-preview.log 2>&1 &
+          setsid npm run preview > /tmp/dokkai-preview.log 2>&1 &
+          echo $! > /tmp/dokkai-preview.pid
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:4173/ >/dev/null; then
               exit 0
@@ -57,11 +64,36 @@ jobs:
           cat /tmp/dokkai-preview.log
           exit 1
 
+      - name: Verify API is reachable before preview checks
+        run: curl -fsS http://127.0.0.1:3001/api/health
+
       - name: Production CSP verification
         run: npm run test:preview
 
+      - name: Upload server logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-logs
+          path: /tmp/dokkai-*.log
+          if-no-files-found: ignore
+
+      - name: Stop background servers
+        if: always()
+        run: |
+          for f in /tmp/dokkai-api.pid /tmp/dokkai-preview.pid; do
+            if [ -f "$f" ]; then
+              pid=$(cat "$f")
+              # setsid made this PID a process-group leader; terminate the whole
+              # group so concurrently/tsx watch grandchildren cannot survive.
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              rm -f "$f"
+            fi
+          done
+
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +119,8 @@ jobs:
 
       - name: Start dev servers
         run: |
-          npm run dev > /tmp/dokkai-dev.log 2>&1 &
+          setsid npm run dev > /tmp/dokkai-dev.log 2>&1 &
+          echo $! > /tmp/dokkai-dev.pid
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:5173/ >/dev/null && curl -fsS http://127.0.0.1:3001/api/health >/dev/null; then
               exit 0
@@ -107,3 +140,20 @@ jobs:
           name: e2e-artifacts-${{ matrix.browser }}
           path: artifacts/
           if-no-files-found: ignore
+
+      - name: Upload dev server logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-logs-${{ matrix.browser }}
+          path: /tmp/dokkai-dev.log
+          if-no-files-found: ignore
+
+      - name: Stop dev servers
+        if: always()
+        run: |
+          if [ -f /tmp/dokkai-dev.pid ]; then
+            pid=$(cat /tmp/dokkai-dev.pid)
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            rm -f /tmp/dokkai-dev.pid
+          fi

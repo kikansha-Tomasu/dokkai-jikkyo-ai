@@ -19,15 +19,59 @@ import type {
   Subject,
 } from '@shared/types.ts';
 
-/** Carries HTTP status through local fallbacks so overload (429) stays visible. */
+/** Carries HTTP status and retry hints through local fallbacks. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly retryAfterSec?: number,
   ) {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/**
+ * Single response contract for every endpoint: non-2xx becomes ApiError even
+ * when the proxy returns HTML, and Retry-After survives to the UI.
+ */
+export async function parseApiResponse<T>(
+  res: Response,
+  fallbackMessage: string,
+): Promise<T & { error?: string }> {
+  let data: (T & { error?: string }) | null = null;
+  try {
+    data = (await res.json()) as T & { error?: string };
+  } catch {
+    // Non-JSON proxy responses must not surface as a raw SyntaxError.
+  }
+  if (!res.ok) {
+    const retryAfter = Number(res.headers.get('retry-after'));
+    throw new ApiError(
+      res.status,
+      data?.error || fallbackMessage,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+    );
+  }
+  if (!data) throw new ApiError(res.status, fallbackMessage);
+  return data;
+}
+
+/** Japanese, actionable text for error banners. */
+export function formatApiError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 429 && err.retryAfterSec) {
+      return `${err.message}（約${err.retryAfterSec}秒後に再試行できます）`;
+    }
+    return err.message;
+  }
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) {
+    return 'サーバーに接続できません。ネットワークとAPIサーバーの起動状態を確認してください。';
+  }
+  if (err instanceof SyntaxError) {
+    return 'サーバーから不正な応答を受信しました。時間をおいて再試行してください。';
+  }
+  return err instanceof Error && err.message ? err.message : '予期しないエラーが発生しました。';
 }
 
 export interface ServerHealth {
@@ -136,11 +180,11 @@ export async function analyzeExamRequest(params: {
     }),
   });
 
-  const data = (await res.json()) as { session?: ExamSession; error?: string };
-  if (!res.ok || !data.session) {
-    throw new Error(data.error || '問題の解析に失敗しました。');
-  }
-
+  const data = await parseApiResponse<{ session?: ExamSession }>(
+    res,
+    '問題の解析に失敗しました。',
+  );
+  if (!data.session) throw new ApiError(res.status, '問題の解析に失敗しました。');
   return { session: data.session, usedDemoFallback: false };
 }
 
@@ -175,11 +219,8 @@ export async function generateExamRequest(params: {
     }),
   });
 
-  const data = (await res.json()) as { draft?: GeneratedExamDraft; error?: string };
-  if (!res.ok || !data.draft) {
-    throw new Error(data.error || 'AI作問に失敗しました。');
-  }
-
+  const data = await parseApiResponse<{ draft?: GeneratedExamDraft }>(res, 'AI作問に失敗しました。');
+  if (!data.draft) throw new ApiError(res.status, 'AI作問に失敗しました。');
   return { draft: data.draft, usedDemoFallback: false };
 }
 
@@ -241,17 +282,16 @@ export async function gradeAndCommentaryRequest(params: {
     }),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseApiResponse<{
     grades?: QuestionGrade[];
     overallDiagnosis?: string;
     steps?: CommentaryStep[];
     readingMap?: ReadingMap;
     usedModel?: string;
-    error?: string;
-  };
+  }>(res, '採点と実況解説の生成に失敗しました。');
 
-  if (!res.ok || !data.grades || !data.steps || !data.readingMap) {
-    throw new Error(data.error || '採点と実況解説の生成に失敗しました。');
+  if (!data.grades || !data.steps || !data.readingMap) {
+    throw new ApiError(res.status, '採点と実況解説の生成に失敗しました。');
   }
 
   return {
@@ -291,9 +331,12 @@ export async function askTutorChatRequest(params: {
       }),
     });
 
-    const data = (await res.json()) as Partial<TutorAnswer> & { error?: string };
-    if (!res.ok || !data.reply) {
-      throw new ApiError(res.status, data.error || 'AI講師への質問送信に失敗しました。');
+    const data = await parseApiResponse<Partial<TutorAnswer>>(
+      res,
+      'AI講師への質問送信に失敗しました。',
+    );
+    if (!data.reply) {
+      throw new ApiError(res.status, 'AI講師への質問送信に失敗しました。');
     }
 
     return {
@@ -336,15 +379,14 @@ export async function fetchHuggingFaceTtsAudio(params: {
     }),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseApiResponse<{
     audioBase64?: string;
     mimeType?: string;
     durationSec?: number;
     model?: string;
-    error?: string;
-  };
-  if (!res.ok || !data.audioBase64) {
-    throw new Error(data.error || 'ローカル音声の生成に失敗しました。');
+  }>(res, 'ローカル音声の生成に失敗しました。');
+  if (!data.audioBase64) {
+    throw new ApiError(res.status, 'ローカル音声の生成に失敗しました。');
   }
   return {
     audioBase64: data.audioBase64,
@@ -379,16 +421,12 @@ export async function transcribeLocalAudioRequest(params: {
     }),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseApiResponse<{
     text?: string;
     durationSec?: number;
     model?: string;
     device?: string;
-    error?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.error || 'ローカル音声認識に失敗しました。');
-  }
+  }>(res, 'ローカル音声認識に失敗しました。');
   return {
     text: (data.text ?? '').trim(),
     durationSec: data.durationSec ?? 0,
@@ -417,13 +455,12 @@ export async function fetchGeminiTtsAudio(params: {
     }),
   });
 
-  const data = (await res.json()) as {
-    audioBase64?: string;
-    mimeType?: string;
-    error?: string;
-  };
-  if (!res.ok || !data.audioBase64) {
-    throw new Error(data.error || 'Gemini TTS の音声生成に失敗しました。');
+  const data = await parseApiResponse<{ audioBase64?: string; mimeType?: string }>(
+    res,
+    'Gemini TTS の音声生成に失敗しました。',
+  );
+  if (!data.audioBase64) {
+    throw new ApiError(res.status, 'Gemini TTS の音声生成に失敗しました。');
   }
   return {
     audioBase64: data.audioBase64,
@@ -446,15 +483,14 @@ export async function requestLiveEphemeralToken(params: {
     }),
   });
 
-  const data = (await res.json()) as {
+  const data = await parseApiResponse<{
     token?: string;
     expireTime?: string;
     model?: 'gemini-3.8-live' | 'gemini-3.8-live-extended-thinking';
-    error?: string;
-  };
+  }>(res, 'Gemini Live セッションの認証トークン取得に失敗しました。');
 
-  if (!res.ok || !data.token || !data.model) {
-    throw new Error(data.error || 'Gemini Live セッションの認証トークン取得に失敗しました。');
+  if (!data.token || !data.model) {
+    throw new ApiError(res.status, 'Gemini Live セッションの認証トークン取得に失敗しました。');
   }
 
   return {

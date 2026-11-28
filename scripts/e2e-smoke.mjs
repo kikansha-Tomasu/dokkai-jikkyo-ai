@@ -9,8 +9,12 @@ const browserType =
   browserName === 'firefox' ? firefox : browserName === 'webkit' ? webkit : chromium;
 const edgePath =
   process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+// Opt in explicitly so local runs and CI use the same browser engine.
+const useEdge = browserName === 'chromium' && process.env.E2E_USE_EDGE === '1' && fs.existsSync(edgePath);
 const artifactsDir = path.resolve('artifacts');
 fs.mkdirSync(artifactsDir, { recursive: true });
+// Screenshots overwrite the same per-browser filenames on every run. Do not
+// delete old artifacts here: OneDrive reparse points can make fs.rmSync fail.
 
 const axePath = path.resolve('node_modules/axe-core/axe.min.js');
 
@@ -42,7 +46,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-const useEdge = browserName === 'chromium' && fs.existsSync(edgePath);
+console.log(`[e2e] browser=${browserName} executable=${useEdge ? edgePath : browserType.executablePath()}`);
 const browser = await browserType.launch({
   headless: true,
   ...(browserName === 'chromium'
@@ -207,11 +211,31 @@ try {
   );
   await dockSwitcher.getByRole('button').first().click();
 
-  // Playback controls must respond without crashing the app.
+  // Playback controls must advance exactly one commentary step.
   await page.getByRole('button', { name: /Space/ }).click();
   await page.waitForTimeout(800);
+  // Pause auto-advance before asserting manual step control.
+  await page.getByRole('button', { name: /Space/ }).click();
+  await page.waitForTimeout(250);
+  const currentStepNumber = async () => {
+    const label = await page.locator('[aria-current="step"]').first().getAttribute('aria-label');
+    return Number(label?.match(/ステップ(\d+):/)?.[1] ?? NaN);
+  };
+  const stepBefore = await currentStepNumber();
+  const bulletsBefore = await page.getByTestId('step-bullet-list').innerText();
   await page.getByRole('button', { name: '次のステップへ (右矢印)' }).click();
-  check('playback + step navigation', true);
+  await page.waitForTimeout(150);
+  const stepAfter = await currentStepNumber();
+  const bulletsAfter = await page.getByTestId('step-bullet-list').innerText();
+  check(
+    'playback + step navigation',
+    Number.isFinite(stepBefore) &&
+      Number.isFinite(stepAfter) &&
+      stepAfter > stepBefore &&
+      bulletsAfter.length > 0 &&
+      bulletsAfter !== bulletsBefore,
+    `step ${stepBefore} → ${stepAfter} / ${bulletsAfter.slice(0, 20)}`,
+  );
 
   // Sample image launch creates a second session which is persisted immediately.
   await page.getByRole('button', { name: '戻る' }).click();
@@ -256,10 +280,16 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   check('settings Escape from select', true);
 
-  // Keyboard-only tab navigation still reaches primary controls.
+  // Keyboard-only tab navigation must actually move focus to a primary control.
+  const focusBefore = await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '');
   await page.keyboard.press('Tab');
+  const focusAfter = await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '');
   const activeTag = await page.evaluate(() => document.activeElement?.tagName);
-  check('keyboard focus moves', activeTag === 'BUTTON' || activeTag === 'A', activeTag ?? 'none');
+  check(
+    'keyboard focus moves',
+    focusAfter !== focusBefore && (activeTag === 'BUTTON' || activeTag === 'A'),
+    activeTag ?? 'none',
+  );
 
   check('no uncaught browser errors', pageErrors.length === 0, pageErrors.join(' | '));
 } catch (err) {

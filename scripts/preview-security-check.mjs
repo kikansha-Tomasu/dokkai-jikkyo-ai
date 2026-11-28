@@ -7,7 +7,8 @@ import fs from 'node:fs';
 const baseUrl = process.env.PREVIEW_BASE_URL || 'http://127.0.0.1:4173';
 const edgePath =
   process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const useEdge = fs.existsSync(edgePath);
+// Same opt-in as the E2E suite so both checks exercise the same engine.
+const useEdge = process.env.E2E_USE_EDGE === '1' && fs.existsSync(edgePath);
 const browser = await chromium.launch({
   headless: true,
   ...(useEdge ? { executablePath: edgePath } : {}),
@@ -80,10 +81,7 @@ try {
     "frame-ancestors 'none'",
   ];
   const missing = requiredDirectives.filter((directive) => !csp.includes(directive));
-  check('all required CSP directives', missing.length === 0, missing.join(' | '));
-  check('production CSP header', csp.includes("default-src 'self'"), csp.slice(0, 90));
-  check('object-src locked down', csp.includes("object-src 'none'"));
-  check('frame-ancestors locked down', csp.includes("frame-ancestors 'none'"));
+  check('all required CSP directives', missing.length === 0, missing.slice(0, 4).join(' | '));
 
   await page.getByRole('button', { name: '読解実況', exact: true }).waitFor({ timeout: 10000 });
   check('production UI renders under CSP', true);
@@ -140,13 +138,29 @@ try {
   });
   check('data/blob images allowed', images.ok, images.error);
 
-  await page.evaluate(async () => {
+  const fonts = await page.evaluate(async () => {
     await document.fonts.ready;
+    const faces = Array.from(document.fonts).map((face) => ({
+      family: face.family,
+      status: face.status,
+    }));
+    return {
+      count: faces.length,
+      failed: faces.filter((face) => face.status === 'error').length,
+      hasJapaneseFace: faces.some((face) => /Noto Sans JP/.test(face.family)),
+    };
   });
-  const fontStatus = await page.evaluate(() => document.fonts.status);
-  check('web fonts settle under CSP', fontStatus === 'loaded', fontStatus);
+  check(
+    'web fonts load under CSP',
+    fonts.count > 0 && fonts.failed === 0 && fonts.hasJapaneseFace,
+    `${fonts.count} faces / ${fonts.failed} errors / JP=${fonts.hasJapaneseFace}`,
+  );
 
-  // A failed WebSocket handshake is fine; a CSP block is not.
+  // A failed WebSocket handshake is fine; a CSP block is not. The assertion is
+  // on the emitted securitypolicyviolation event, not on the network result.
+  const connectBaseline = await page.evaluate(
+    () => (window.__cspViolations ?? []).filter((v) => String(v.directive).startsWith('connect-src')).length,
+  );
   await page.evaluate(
     () =>
       new Promise((resolve) => {
@@ -166,6 +180,18 @@ try {
         };
         setTimeout(done, 700);
       }),
+  );
+  const connectViolations = await page.evaluate(
+    (baseline) =>
+      (window.__cspViolations ?? [])
+        .filter((v) => String(v.directive).startsWith('connect-src'))
+        .slice(baseline),
+    connectBaseline,
+  );
+  check(
+    'Gemini Live WSS allowed by CSP',
+    connectViolations.length === 0,
+    JSON.stringify(connectViolations.slice(0, 2)),
   );
 
   const pdfAsset = fs.existsSync('dist/assets')

@@ -1,5 +1,10 @@
 import { CameraCaptureModal } from '@/components/CameraCaptureModal.tsx';
-import { analyzeExamRequest, checkServerHealth, type ServerHealth } from '@/lib/api.ts';
+import {
+  analyzeExamRequest,
+  checkServerHealth,
+  formatApiError,
+  type ServerHealth,
+} from '@/lib/api.ts';
 import { enhanceDocumentDataUrl } from '@/lib/imageEnhancer.ts';
 import { renderImageFile } from '@/lib/imagePageRenderer.ts';
 import { createSampleExamImageSession } from '@/lib/sampleExamImage.ts';
@@ -39,6 +44,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   settings,
   health,
   onSessionReady,
+  onOpenSettings,
 }) => {
   const [subjectHint, setSubjectHint] = useState<Subject | 'auto'>('auto');
   const [inputMode, setInputMode] = useState<'file' | 'text'>('file');
@@ -143,7 +149,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
       onSessionReady(session);
     } catch (err) {
       if (analysisCancelledRef.current) return;
-      setErrorMsg(err instanceof Error ? err.message : 'AI解析中にエラーが発生しました。');
+      setErrorMsg(formatApiError(err));
     } finally {
       if (queueTimerRef.current !== null) {
         window.clearInterval(queueTimerRef.current);
@@ -178,7 +184,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
       }
       setPages(updated);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '画像の補正に失敗しました。');
+      setErrorMsg(formatApiError(err));
     } finally {
       setIsEnhancingPages(false);
     }
@@ -191,8 +197,22 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
 
   return (
     <div className="mx-auto max-w-[1160px] px-4 pb-16 pt-6 sm:px-6">
+      {/* Keep progress outside aria-busy so it is announced while work runs.
+          Errors are announced once by the visible role="alert" banner below. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {isRenderingFiles
+          ? '画像を読み込み中です。'
+          : isEnhancingPages
+            ? '画像を補正中です。'
+            : isAnalyzing
+              ? 'AIが問題を解析中です。'
+              : ''}
+      </p>
       {/* Main Upload / Input Card */}
-      <section className="rounded-3xl border border-[#DFD8CA] bg-white p-6 shadow-sm sm:p-7">
+      <section
+        className="rounded-3xl border border-[#DFD8CA] bg-white p-6 shadow-sm sm:p-7"
+        aria-busy={isAnalyzing || isRenderingFiles || isEnhancingPages}
+      >
         {/* Step 1: Subject Selector */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEAE0] pb-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -201,6 +221,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={subjectHint === opt.id}
                 onClick={() => setSubjectHint(opt.id)}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
                   subjectHint === opt.id
@@ -217,6 +238,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           <div className="inline-flex rounded-xl border border-[#E5DFD3] bg-[#FAF8F4] p-1">
             <button
               type="button"
+              aria-pressed={inputMode === 'file'}
               onClick={() => setInputMode('file')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 inputMode === 'file'
@@ -229,6 +251,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             </button>
             <button
               type="button"
+              aria-pressed={inputMode === 'text'}
               onClick={() => setInputMode('text')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                 inputMode === 'text'
@@ -435,7 +458,16 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             className="mt-4 flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{errorMsg}</span>
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
+              >
+                AI設定を開く
+              </button>
+            </div>
           </div>
         )}
       </section>

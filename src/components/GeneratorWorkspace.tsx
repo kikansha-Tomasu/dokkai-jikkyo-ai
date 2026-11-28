@@ -1,5 +1,6 @@
 import { ExamSolver } from '@/components/ExamSolver.tsx';
 import {
+  formatApiError,
   generateExamRequest,
   gradeAndCommentaryRequest,
   shouldUseServerAi,
@@ -53,6 +54,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
   drillPreset,
   onClearDrillPreset,
   onSessionCompleted,
+  onOpenSettings,
 }) => {
   const [subject, setSubject] = useState<Subject>(drillPreset?.subject ?? 'modern_jp');
   const [difficulty, setDifficulty] = useState<DifficultyLevel | null>(
@@ -102,7 +104,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
       }
       setActiveDraft(draft);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '問題の作成に失敗しました。');
+      setErrorMsg(formatApiError(err));
     } finally {
       setIsGenerating(false);
     }
@@ -160,26 +162,46 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
       setActiveDraft(null);
       onSessionCompleted(session);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '採点と実況解説の生成に失敗しました。');
+      setErrorMsg(formatApiError(err));
     } finally {
       setIsGrading(false);
     }
   };
 
+  // Errors are announced once by the role="alert" banner; keep progress here only.
+  const statusText = isGenerating
+    ? 'AIが問題を作成中です。'
+    : isGrading
+      ? 'AIが採点と実況解説を生成中です。'
+      : '';
+  const errorBanner = errorMsg && (
+    <div className="mx-auto mt-4 max-w-[1440px] px-4 sm:px-6">
+      <div
+        role="alert"
+        className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]"
+      >
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
+          >
+            AI設定を開く
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   if (activeDraft) {
     return (
       <>
-        {errorMsg && (
-          <div className="mx-auto mt-4 max-w-[1440px] px-4 sm:px-6">
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          </div>
-        )}
+        <p role="status" aria-live="polite" className="sr-only">
+          {statusText}
+        </p>
+        {errorBanner}
         <ExamSolver
           draft={activeDraft}
           isSubmitting={isGrading}
@@ -192,6 +214,9 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
 
   return (
     <div className="mx-auto max-w-[1120px] px-4 pb-16 pt-6 sm:px-6">
+      <p role="status" aria-live="polite" className="sr-only">
+        {statusText}
+      </p>
       {/* Weakness Drill Preset Banner */}
       {drillPreset && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]">
@@ -212,7 +237,10 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
       )}
 
       {/* Configurator Card */}
-      <section className="rounded-3xl border border-[#DFD8CA] bg-white p-6 shadow-sm sm:p-7">
+      <section
+        className="rounded-3xl border border-[#DFD8CA] bg-white p-6 shadow-sm sm:p-7"
+        aria-busy={isGenerating}
+      >
         {/* 1. Subject Cards */}
         <div>
           <h2 className="mb-2.5 text-xs font-bold text-[#525866]">
@@ -358,15 +386,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
           </button>
         </div>
 
-        {errorMsg && (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+        {errorBanner}
       </section>
     </div>
   );

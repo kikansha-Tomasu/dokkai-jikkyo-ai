@@ -1,6 +1,6 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, type GoogleGenAIInteraction } from '@google/genai';
 import { ensureAllChoicesMarked } from '../shared/choiceMarking.ts';
-import { HttpError } from './httpErrors.ts';
+import { HttpError, tagGeminiError } from './httpErrors.ts';
 import {
   ANALYZE_RESPONSE_SCHEMA,
   CHAT_RESPONSE_SCHEMA,
@@ -61,6 +61,32 @@ function createClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({ apiKey: apiKey.trim() });
 }
 
+/** Tag SDK failures so only Gemini-originated 4xx errors get Gemini guidance. */
+async function createTaggedInteraction(
+  client: GoogleGenAI,
+  params: Parameters<GoogleGenAI['interactions']['create']>[0],
+): Promise<GoogleGenAIInteraction> {
+  try {
+    // All callers use structured text/audio responses, never streaming.
+    return (await client.interactions.create(params)) as GoogleGenAIInteraction;
+  } catch (err) {
+    tagGeminiError(err);
+    throw err;
+  }
+}
+
+async function createTaggedAuthToken(
+  client: GoogleGenAI,
+  params: Parameters<GoogleGenAI['authTokens']['create']>[0],
+): Promise<Awaited<ReturnType<GoogleGenAI['authTokens']['create']>>> {
+  try {
+    return await client.authTokens.create(params);
+  } catch (err) {
+    tagGeminiError(err);
+    throw err;
+  }
+}
+
 function stripDataUrlPrefix(dataUrl: string): { mimeType: string; base64: string } {
   const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
   if (match) {
@@ -109,7 +135,7 @@ export async function analyzeUploadedExam(params: {
     });
   }
 
-  const interaction = await client.interactions.create({
+  const interaction = await createTaggedInteraction(client, {
     model,
     system_instruction: systemInstruction,
     input: inputParts as never,
@@ -150,7 +176,7 @@ export async function generateOriginalExam(params: {
     params.topic,
   );
 
-  const interaction = await client.interactions.create({
+  const interaction = await createTaggedInteraction(client, {
     model,
     system_instruction: systemInstruction,
     input: `大学入試本番レベルの高品質なオリジナル問題を1題作成してください。テーマ希望: ${params.topic?.trim() || '入試頻出の良問テーマ'}`,
@@ -199,7 +225,7 @@ export async function gradeAndGenerateCommentary(params: {
     params.userAnswers,
   );
 
-  const interaction = await client.interactions.create({
+  const interaction = await createTaggedInteraction(client, {
     model,
     system_instruction: systemInstruction,
     input: promptBody,
@@ -253,7 +279,7 @@ export async function askTutorChat(params: {
     ? `【現在見ているステップ: STEP ${params.currentStepNumber ?? 1}】\n受験生の質問: ${params.question}`
     : `${params.sessionContextText}\n\n【現在見ているステップ: STEP ${params.currentStepNumber ?? 1}】\n受験生の質問: ${params.question}`;
 
-  const interaction = await client.interactions.create({
+  const interaction = await createTaggedInteraction(client, {
     model,
     system_instruction: systemInstruction,
     input: userInput,
@@ -306,7 +332,7 @@ export async function synthesizeTutorSpeech(params: {
     throw new Error('読み上げテキストが空です。');
   }
 
-  const interaction = await client.interactions.create({
+  const interaction = await createTaggedInteraction(client, {
     model: 'gemini-3.8-flash-tts',
     input: [
       {
@@ -386,7 +412,7 @@ export async function createLiveEphemeralToken(params: {
   const expireTime = new Date(Date.now() + 30 * 60 * 1000).toISOString();
   const newSessionExpireTime = new Date(Date.now() + 2 * 60 * 1000).toISOString();
 
-  const authToken = await client.authTokens.create({
+  const authToken = await createTaggedAuthToken(client, {
     config: {
       uses: 1,
       expireTime,

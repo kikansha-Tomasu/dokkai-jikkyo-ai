@@ -65,6 +65,8 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const frameIntervalRef = useRef<number | null>(null);
+  /** A pending getUserMedia must not activate the camera after hang-up. */
+  const cameraRequestRef = useRef(0);
 
   useEffect(() => {
     const id = window.setInterval(() => setElapsed((s) => s + 1), 1000);
@@ -72,6 +74,7 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
   }, []);
 
   const stopLiveCamera = useCallback(() => {
+    cameraRequestRef.current += 1;
     if (frameIntervalRef.current !== null) {
       window.clearInterval(frameIntervalRef.current);
       frameIntervalRef.current = null;
@@ -117,6 +120,8 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
       stopLiveCamera();
       return;
     }
+    stopLiveCamera();
+    const requestId = cameraRequestRef.current;
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraNotice('このブラウザはカメラ共有に対応していません。');
@@ -133,20 +138,24 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
       } catch {
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
+      if (requestId !== cameraRequestRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       streamRef.current = stream;
       setCameraOn(true);
 
       // Attach stream on next tick once <video> mounts
       window.setTimeout(() => {
-        if (videoRef.current && streamRef.current) {
-          videoRef.current.srcObject = streamRef.current;
-          void videoRef.current.play();
-        }
+        if (requestId !== cameraRequestRef.current || !videoRef.current || !streamRef.current) return;
+        videoRef.current.srcObject = streamRef.current;
+        void videoRef.current.play().catch(() => undefined);
       }, 40);
 
       // Stream 1 FPS JPEG frames cleanly over Gemini Live `video` channel
       frameIntervalRef.current = window.setInterval(captureVideoFrame, 1000);
     } catch {
+      if (requestId !== cameraRequestRef.current) return;
       setCameraNotice('カメラを起動できませんでした（未接続または権限未許可）。');
       stopLiveCamera();
     }

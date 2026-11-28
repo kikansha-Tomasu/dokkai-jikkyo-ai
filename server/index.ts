@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -53,8 +54,12 @@ import {
 } from './httpValidation.ts';
 import { RateLimiter, type RateLimitRule } from './rateLimit.ts';
 
-dotenv.config({ path: '.env.local' });
-dotenv.config();
+// Tests configure their own environment. Loading a developer's .env.local here
+// would silently change rate limits, CORS and API keys between machines.
+if (process.env.NODE_ENV !== 'test') {
+  dotenv.config({ path: '.env.local' });
+  dotenv.config();
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -67,34 +72,57 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
-function parseTrustProxy(value: string | undefined): boolean | number | string {
+export function parseTrustProxy(value: string | undefined): boolean | number | string {
   if (!value) return false;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  if (/^\d+$/.test(value)) return Number(value);
-  return value;
+  const normalized = value.trim();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  if (/^\d+$/.test(normalized)) return Number(normalized);
+  if (['loopback', 'linklocal', 'uniquelocal'].includes(normalized.toLowerCase())) {
+    return normalized.toLowerCase();
+  }
+  const [address, prefix, ...extra] = normalized.split('/');
+  const family = isIP(address);
+  if (
+    family &&
+    extra.length === 0 &&
+    (prefix === undefined || (/^\d+$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128)))
+  ) {
+    return normalized;
+  }
+  // Express throws on arbitrary strings such as "garbage"; ignore bad config.
+  console.warn(`[reader] Invalid TRUST_PROXY value ignored: ${JSON.stringify(normalized)}`);
+  return false;
 }
 
 app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
+const RATE_LIMIT_WINDOW_MS = positiveIntEnv('RATE_LIMIT_WINDOW_MS', 60_000);
 const RATE_LIMIT_RULES: Readonly<Record<string, RateLimitRule>> = {
-  '/api/analyze': { limit: positiveIntEnv('RATE_LIMIT_ANALYZE', 20), windowMs: 60_000 },
-  '/api/generate-exam': { limit: positiveIntEnv('RATE_LIMIT_GENERATE', 20), windowMs: 60_000 },
+  '/api/analyze': { limit: positiveIntEnv('RATE_LIMIT_ANALYZE', 20), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/generate-exam': {
+    limit: positiveIntEnv('RATE_LIMIT_GENERATE', 20),
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  },
   '/api/grade-and-commentary': {
     limit: positiveIntEnv('RATE_LIMIT_GRADE', 30),
-    windowMs: 60_000,
+    windowMs: RATE_LIMIT_WINDOW_MS,
   },
-  '/api/chat': { limit: positiveIntEnv('RATE_LIMIT_CHAT', 60), windowMs: 60_000 },
-  '/api/tts': { limit: positiveIntEnv('RATE_LIMIT_TTS', 30), windowMs: 60_000 },
-  '/api/tts/hf': { limit: positiveIntEnv('RATE_LIMIT_HF_TTS', 30), windowMs: 60_000 },
-  '/api/stt/local': { limit: positiveIntEnv('RATE_LIMIT_STT', 30), windowMs: 60_000 },
-  '/api/live-token': { limit: positiveIntEnv('RATE_LIMIT_LIVE_TOKEN', 20), windowMs: 60_000 },
+  '/api/chat': { limit: positiveIntEnv('RATE_LIMIT_CHAT', 60), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/tts': { limit: positiveIntEnv('RATE_LIMIT_TTS', 30), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/tts/hf': { limit: positiveIntEnv('RATE_LIMIT_HF_TTS', 30), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/stt/local': { limit: positiveIntEnv('RATE_LIMIT_STT', 30), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/live-token': {
+    limit: positiveIntEnv('RATE_LIMIT_LIVE_TOKEN', 20),
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  },
 };
 const rateLimiter = new RateLimiter(RATE_LIMIT_RULES);
 
 app.use((req, res, next) => {
   const request = req as RequestWithId;
-  request.requestId = req.header('x-request-id')?.slice(0, 64) || randomUUID();
+  const incoming = req.header('x-request-id')?.trim() ?? '';
+  request.requestId = /^[A-Za-z0-9._~-]{1,64}$/.test(incoming) ? incoming : randomUUID();
   res.setHeader('X-Request-ID', request.requestId);
   next();
 });
@@ -110,7 +138,23 @@ app.use((_req, res, next) => {
 
 const ALLOWED_ORIGINS = process.env.NODE_ENV === 'production'
   ? (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim())
-  : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3001', 'http://127.0.0.1:3001'];
+  : [];
+
+/** Vite falls back to 5174/4174 when a port is busy, so allow any loopback port
+ *  in development without reflecting arbitrary origins. */
+function isDevLoopbackOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
 
 // Simple request logging middleware (development only)
 if (process.env.NODE_ENV !== 'production') {
@@ -119,7 +163,8 @@ if (process.env.NODE_ENV !== 'production') {
     _res.on('finish', () => {
       const duration = Date.now() - start;
       if (req.path.startsWith('/api')) {
-        console.log(`[API] ${req.method} ${req.path} ${_res.statusCode} ${duration}ms`);
+        const requestId = (req as RequestWithId).requestId ?? '-';
+        console.log(`[API] ${requestId} ${req.method} ${req.path} ${_res.statusCode} ${duration}ms`);
       }
     });
     next();
@@ -131,18 +176,21 @@ app.use(cors({
     // Allow requests with no origin (same-origin, curl, server-to-server)
     if (!origin) return callback(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    // In development, allow any origin for convenience
-    if (process.env.NODE_ENV !== 'production') return callback(null, true);
+    if (process.env.NODE_ENV !== 'production' && isDevLoopbackOrigin(origin)) {
+      return callback(null, true);
+    }
     callback(new Error('Not allowed by CORS'));
   },
   credentials: true,
 }));
-app.use(express.json({ limit: '35mb' }));
-
+// The limiter must run before body parsing so malformed/oversized payloads
+// cannot bypass it and consume CPU without being counted.
 app.use('/api', (req, res, next) => {
   if (process.env.DISABLE_API_RATE_LIMIT === '1') return next();
   // Inside app.use('/api', ...) Express strips the mount prefix from req.path.
-  const route = `${req.baseUrl}${req.path}`;
+  // Express routing is case-insensitive and tolerates trailing slashes, so the
+  // limiter key must be normalized the same way to prevent trivial bypasses.
+  const route = `${req.baseUrl}${req.path}`.replace(/\/+$/, '').toLowerCase();
   const rule = RATE_LIMIT_RULES[route];
   if (!rule) return next();
 
@@ -161,6 +209,8 @@ app.use('/api', (req, res, next) => {
     new Error(`rate limit exceeded for ${route}`),
   );
 });
+
+app.use(express.json({ limit: '35mb' }));
 
 function extractApiKey(req: express.Request): string {
   const headerKey = req.header('x-gemini-api-key');
@@ -187,10 +237,11 @@ function logApiError(req: express.Request, status: number, clientMessage: string
   const stack = err instanceof Error && status >= 500 ? err.stack : undefined;
   console.error(
     JSON.stringify({
+      timestamp: new Date().toISOString(),
       level: status >= 500 ? 'error' : 'warn',
       requestId: request.requestId ?? null,
       method: req.method,
-      path: req.path,
+      path: req.originalUrl.split('?')[0],
       status,
       clientMessage,
       detail: redactSecrets(detail, req),
@@ -538,8 +589,8 @@ app.post('/api/live-token', async (req, res) => {
 });
 
 // 404 handler for unknown API routes
-app.use('/api', (_req, res) => {
-  res.status(404).json({ error: '指定されたAPIエンドポイントが見つかりません。' });
+app.use('/api', (req, res) => {
+  sendClientError(req, res, 404, '指定されたAPIエンドポイントが見つかりません。');
 });
 
 // Global error handler
@@ -554,7 +605,7 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 /** Exported for route-level tests; importing this module in test mode never binds a port. */
 export { app };
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && process.env.API_NO_LISTEN !== '1') {
   const HOST = process.env.HOST || '127.0.0.1';
   const server = app.listen(PORT, HOST, () => {
     console.log(`[読解実況AI API] Listening on http://${HOST}:${PORT}`);

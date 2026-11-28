@@ -12,7 +12,26 @@ export class HttpError extends Error {
 export type ErrorInfo = { status: number; message: string };
 
 const GEMINI_LIMIT_PATTERN = /(?:^|\D)429(?:\D|$)|quota|rate\s*limit|レート制限|利用上限/i;
+/** Only an explicit numeric 429 is trustworthy for untagged upstream errors;
+ *  words like "quota" also appear in unrelated disk/database errors. */
+const EXPLICIT_429_PATTERN = /(?:^|\D)429(?:\D|$)/;
 const GEMINI_AUTH_PATTERN = /api[_\s-]?key|gemini_api_key|unauthenticated/i;
+const GEMINI_SOURCE = Symbol('geminiSource');
+
+/** Marks SDK errors at their source so unrelated 4xx errors are not blamed on Gemini. */
+export function tagGeminiError(err: unknown): void {
+  if (err && typeof err === 'object' && !('name' in err && err.name === 'HttpError')) {
+    try {
+      Object.defineProperty(err, GEMINI_SOURCE, { value: true });
+    } catch {
+      // Frozen errors cannot be tagged; they fall back to the neutral message.
+    }
+  }
+}
+
+function isGeminiError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as Record<symbol, unknown>)[GEMINI_SOURCE]);
+}
 const GEMINI_AUTH_MESSAGE =
   'API キーが未設定または無効です。画面右上の「AI・音声設定」からAPIキーを確認してください。';
 const UNKNOWN_CLIENT_ERROR_MESSAGE = 'リクエストを処理できませんでした。';
@@ -50,24 +69,32 @@ export function formatError(
   if (name === 'LocalLlmBusyError') {
     return { status: 429, message };
   }
-  // Known key/auth failures keep actionable guidance. Return a fixed message
-  // so SDK internals are never echoed to the client.
-  if (GEMINI_AUTH_PATTERN.test(message)) {
+  // Only errors originating from the Gemini SDK receive Gemini-specific
+  // guidance. A local Hugging Face 429 or a disk error must not be blamed on
+  // the user's Gemini API key.
+  const fromGemini = isGeminiError(err);
+  if (fromGemini && GEMINI_AUTH_PATTERN.test(message)) {
     return { status: 401, message: GEMINI_AUTH_MESSAGE };
   }
-  if (rawStatus === 400 || type === 'entity.parse.failed') {
+  if (type === 'entity.parse.failed') {
     return { status: 400, message: 'リクエストのJSON形式が正しくありません。' };
   }
   if (rawStatus === 413 || type === 'entity.too.large') {
     return { status: 413, message: 'リクエストが大きすぎます。' };
   }
-  if (rawStatus === 401 || rawStatus === 403) {
+  if (fromGemini && (rawStatus === 401 || rawStatus === 403)) {
     return { status: rawStatus, message: GEMINI_AUTH_MESSAGE };
   }
-  if (rawStatus === 429 || GEMINI_LIMIT_PATTERN.test(message)) {
+  if (fromGemini && (rawStatus === 429 || GEMINI_LIMIT_PATTERN.test(message))) {
     return {
       status: 429,
       message: 'Gemini API の利用上限（レート制限）に達しました。少し待ってから再試行してください。',
+    };
+  }
+  if (rawStatus === 429 || EXPLICIT_429_PATTERN.test(message)) {
+    return {
+      status: 429,
+      message: 'リクエストが多すぎます。少し待ってから再試行してください。',
     };
   }
   if (typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 500) {

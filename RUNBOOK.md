@@ -1,0 +1,40 @@
+# 運用 Runbook
+
+このアプリはローカル実行を主目的としており、本番公開・アラート設定はデプロイ先の責任で行います。以下は障害時に最初に確認する手順です。
+
+## ヘルス確認
+
+```bash
+curl -sS http://127.0.0.1:3001/api/health
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3001/api/ready
+```
+
+- `/api/health`: liveness と依存状態（`status` / `degradedDependencies` / `localSttError` / `hfTtsError`）。
+- `/api/ready`: 依存状態を問わない readiness（プロセスが応答するかだけを確認）。
+
+## よくある症状と初期対応
+
+| 症状 | 確認 | 対応 |
+| --- | --- | --- |
+| 429 が急増 | レスポンスの `X-RateLimit-Remaining` / `Retry-After` とアクセスログ | 正規の再利用か確認。`TRUST_PROXY` の誤設定で全ユーザーが同一 IP になっていないか確認。必要なら `RATE_LIMIT_*` を一時的に緩和し、恒久的にはエッジ側レート制限を併用。 |
+| 401 / 「Gemini API キーを確認」 | `GEMINI_API_KEY` の有効期限・権限・課金状態 | キーを更新し再起動。キー本体はログに出さない。 |
+| 5xx が継続 | エラーログの `requestId` / `status` / `path` / `timestamp` | `X-Request-ID` をユーザーから受け取り、該当ログを特定。直近の正常 commit に `git revert` して切り戻す。 |
+| `/api/health` が degraded | `degradedDependencies` と `localSttError` / `hfTtsError` | ローカル STT / HF TTS のモデル・GPU 状態を確認。 degraded でも基本機能は継続する。 |
+| CSP 違反／画面が空白 | `npm run build && npm run preview && npm run test:preview` | 本番 CSP は preview のみ適用。新しい外部リソースを追加した場合は CSP ディレクティブと `connect-src` を更新。 |
+| カメラ／マイクが起動しない | ブラウザ権限、他アプリの排他利用、`/api/health` | 権限を許可し再読み込み。Gemini Live は実キーが必要（`GEMINI_API_KEY`）。 |
+
+## ログと相関 ID
+
+すべての API レスポンスに `X-Request-ID` を付与しています。エラーログは JSON で `timestamp` / `requestId` / `status` / `path` / `originalUrl` を含みます。API キーや音声・画像データはログに出力しません。問い合わせ対応では `X-Request-ID` を控えてもらうと原因特定が速くなります。
+
+## 設定の注意点
+
+- `TRUST_PROXY`: リバースプロキシ配下で `X-Forwarded-For` を信頼する場合のみ設定。不正値は無視されます。誤設定は 429 の誤爆またはレート制限回避につながります。
+- `CORS_ORIGINS`: `NODE_ENV=production` では許可オリジンを明示（カンマ区切り）。開発時は localhost のみ許可し、wildcard は使用しません。
+- `DISABLE_API_RATE_LIMIT`: 開発検証専用。本番では設定しないでください。
+
+## 既知の限界
+
+- レート制限は単一プロセスのメモリ実装です。複数インスタンス・マルチリージョンでは共有ストアまたは WAF／エッジ側の制限が必要です。
+- アプリ内ではアラートを発火しません。ログ集約と閾値アラートはデプロイ先で設定してください。
+- Safari / iOS 実機、実モバイルのカメラ・タッチ操作、長時間ソークは自動 CI では検証していません。

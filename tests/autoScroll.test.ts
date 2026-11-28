@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeContainerEyeScrollDelta,
   computeWindowEyeScrollDelta,
+  preferredScrollBehavior,
 } from '../src/lib/autoScroll.ts';
+
+const testGlobal = globalThis as { window?: { matchMedia?: (q: string) => { matches: boolean } } };
+const originalWindow = testGlobal.window;
+afterEach(() => {
+  testGlobal.window = originalWindow;
+  vi.unstubAllGlobals();
+});
 
 describe('Eye-gaze automatic viewport scrolling (autoScroll)', () => {
   it('returns 0 when the eye is already comfortably inside the visible viewport', () => {
@@ -146,5 +154,22 @@ describe('Eye-gaze automatic viewport scrolling (autoScroll)', () => {
     // Expected targetY = 100 + 400 * 0.32 = 228 -> dy = 560 - 228 = 332
     expect(offBottom.dx).toBe(0);
     expect(offBottom.dy).toBe(332);
+  });
+});
+
+describe('reduced-motion scroll preference', () => {
+  it('returns auto when the user prefers reduced motion', () => {
+    testGlobal.window = { matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) };
+    expect(preferredScrollBehavior()).toBe('auto');
+  });
+
+  it('returns smooth otherwise', () => {
+    testGlobal.window = { matchMedia: () => ({ matches: false }) };
+    expect(preferredScrollBehavior()).toBe('smooth');
+  });
+
+  it('returns auto when window is unavailable', () => {
+    testGlobal.window = undefined;
+    expect(preferredScrollBehavior()).toBe('auto');
   });
 });

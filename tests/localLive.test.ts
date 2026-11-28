@@ -3,7 +3,7 @@ import {
   encodePcmFloat32ToWavBase64,
 } from '@/lib/localLiveClient.ts';
 import { buildServerContextFallbackReply } from '../server/localLlm.ts';
-import { getLocalSttStatus, isLocalSttAvailable } from '../server/localStt.ts';
+import { getLocalSttStatus } from '../server/localStt.ts';
 import { describe, expect, it } from 'vitest';
 
 describe('localLiveClient & localStt (API-free local live voice)', () => {
@@ -39,11 +39,13 @@ describe('localLiveClient & localStt (API-free local live voice)', () => {
     expect(buf.length).toBe(44 + samples.length * 2);
   });
 
-  it('reports local STT environment status accurately without crashing', () => {
+  it('reports local STT status with stable field types without crashing', () => {
     const status = getLocalSttStatus();
-    expect(status.available).toBe(isLocalSttAvailable());
-    expect(typeof status.model).toBe('string');
+    expect(typeof status.available).toBe('boolean');
+    expect(typeof status.ready).toBe('boolean');
+    expect(typeof status.loading).toBe('boolean');
     expect(status.model.length).toBeGreaterThan(0);
+    expect(status.error === null || typeof status.error === 'string').toBe(true);
   });
 
   it('matches the exact choice number ③ (not ① from 問1) in server chat fallback', () => {

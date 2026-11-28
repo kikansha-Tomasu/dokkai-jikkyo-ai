@@ -1,5 +1,6 @@
 import { LiveVoiceCallStage } from '@/components/LiveVoiceCallStage.tsx';
 import { askTutorChatRequest, shouldUseLiveApi, type ServerHealth } from '@/lib/api.ts';
+import { preferredScrollBehavior } from '@/lib/autoScroll.ts';
 import {
   GeminiLiveTutorClient,
   type LiveConnectionState,
@@ -106,7 +107,10 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   }, [currentStep, session.questions]);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    scrollEndRef.current?.scrollIntoView({
+      behavior: preferredScrollBehavior(),
+      block: 'nearest',
+    });
   }, [messages.length, isSending, liveCallMode]);
 
   // Keep local live client synced when user jumps to another step or updates settings mid-call

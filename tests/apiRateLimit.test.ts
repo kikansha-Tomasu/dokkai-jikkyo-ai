@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 process.env.NODE_ENV = 'test';
 process.env.RATE_LIMIT_CHAT = '2';
+// Keep the fixed window stable for the whole test file (no wall-clock rollover).
+process.env.RATE_LIMIT_WINDOW_MS = '600000';
 delete process.env.DISABLE_API_RATE_LIMIT;
 
 const { app } = await import('../server/index.ts');
@@ -50,6 +52,35 @@ describe('HTTP rate limiting on mounted /api routes', () => {
     const body = (await responses[2].json()) as { error?: string; requestId?: string };
     expect(body.error).toContain('リクエストが多すぎます');
     expect(body.requestId).toBeTruthy();
+  });
+
+  it('shares one bucket for trailing-slash and case variants of the same route', async () => {
+    for (const path of ['/api/chat/', '/API/chat', '/api/CHAT/']) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      expect(res.status).toBe(429);
+      expect(res.headers.get('x-ratelimit-limit')).toBe('2');
+    }
+  });
+
+  it('counts malformed JSON bodies toward the rate limit', async () => {
+    const responses: Response[] = [];
+    for (let i = 0; i < 31; i += 1) {
+      responses.push(
+        await fetch(`${baseUrl}/api/tts/hf`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{"broken":',
+        }),
+      );
+    }
+    expect(responses[0].status).toBe(400);
+    expect(responses[0].headers.get('x-ratelimit-limit')).toBe('30');
+    expect(responses[1].headers.get('x-ratelimit-remaining')).toBe('28');
+    expect(responses[30].status).toBe(429);
   });
 
   it('does not rate-limit an unconfigured route such as /api/health', async () => {
