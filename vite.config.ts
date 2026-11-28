@@ -81,11 +81,52 @@ const previewCsp = [
 
 const previewHeaders = { ...securityHeaders, 'Content-Security-Policy': previewCsp };
 
+/**
+ * GitHub Pages cannot set response headers. For static-host builds only, pin a
+ * meta CSP into index.html at build time. `frame-ancestors` is deliberately
+ * omitted because browsers ignore it in meta policies; the preview header
+ * still supplies it where headers are configurable.
+ */
+function staticDemoCsp(): Plugin {
+  return {
+    name: 'static-demo-meta-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      if (process.env.VITE_STATIC_HOST !== 'true') return html;
+      const connectSources = ["'self'"];
+      const configuredApi = (process.env.VITE_API_BASE_URL ?? '').trim();
+      if (configuredApi) {
+        try {
+          const apiOrigin = new URL(configuredApi).origin;
+          if (/^https?:$/.test(new URL(configuredApi).protocol)) {
+            connectSources.push(apiOrigin);
+          }
+        } catch {
+          // Build still succeeds; an invalid value is rejected at runtime.
+        }
+      }
+      const csp = previewCsp
+        .split('; ')
+        .map((directive) =>
+          directive.startsWith('connect-src ')
+            ? `connect-src ${[...new Set([...connectSources, 'https://generativelanguage.googleapis.com', 'wss://generativelanguage.googleapis.com'])].join(' ')}`
+            : directive,
+        )
+        .filter((directive) => !directive.startsWith('frame-ancestors '))
+        .join('; ');
+      return html.replace(
+        '<head>',
+        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`,
+      );
+    },
+  };
+}
+
 export default defineConfig({
   // Default '/' keeps local dev/preview unchanged. Static hosts set
   // VITE_BASE_PATH to the repository subpath (e.g. /dokkai-jikkyo-ai/).
   base: process.env.VITE_BASE_PATH || '/',
-  plugins: [react(), tailwindcss(), cleanStaleBuildAssets()],
+  plugins: [react(), tailwindcss(), cleanStaleBuildAssets(), staticDemoCsp()],
   resolve: {
     alias: {
       '@shared': path.resolve(__dirname, 'shared'),

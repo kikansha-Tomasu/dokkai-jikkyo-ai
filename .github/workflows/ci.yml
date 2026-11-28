@@ -41,6 +41,11 @@ jobs:
       - name: Install Chromium for preview verification
         run: npx playwright-core install --with-deps chromium
 
+      - name: GitHub Pages browser smoke under subpath
+        run: npm run test:pages-browser
+        env:
+          PAGES_REQUIRE_BROWSER: '1'
+
       - name: Start API server
         run: |
           setsid npm run dev:server > /tmp/dokkai-api.log 2>&1 &

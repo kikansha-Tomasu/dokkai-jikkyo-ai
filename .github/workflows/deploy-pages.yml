@@ -10,6 +10,14 @@ on:
         description: 'Type DEPLOY to publish the static demo to GitHub Pages'
         required: true
         default: ''
+      api_mode:
+        description: 'Browser-only demo, or connect to an external server API'
+        type: choice
+        required: true
+        default: browser_demo
+        options:
+          - browser_demo
+          - connect_api
 
 permissions:
   contents: read
@@ -27,15 +35,41 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Require explicit approval
+      - name: Require explicit approval and validate API mode
         shell: bash
         env:
           CONFIRM_DEPLOY: ${{ inputs.confirm_deploy }}
+          API_MODE: ${{ inputs.api_mode }}
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
           if [ "$CONFIRM_DEPLOY" != "DEPLOY" ]; then
             echo "::error::Manual deployment requires confirm_deploy=DEPLOY. Nothing was published."
             exit 1
+          fi
+          if [ "$API_MODE" = "connect_api" ]; then
+            if [ -z "$API_BASE_URL" ]; then
+              echo "::error::api_mode=connect_api requires repository variable VITE_API_BASE_URL. Nothing was published."
+              exit 1
+            fi
+            if ! node -e '
+              const value = process.env.API_BASE_URL;
+              try {
+                if (!/^https?:\/\//i.test(value)) process.exit(1);
+                const url = new URL(value);
+                if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) process.exit(1);
+              } catch {
+                process.exit(1);
+              }
+            '; then
+              echo "::error::VITE_API_BASE_URL must be an absolute http(s) URL. Nothing was published."
+              exit 1
+            fi
+          fi
+          if [ "$API_MODE" = "browser_demo" ]; then
+            echo "Publishing browser-only demo; VITE_API_BASE_URL will be ignored."
           fi
 
       - uses: actions/checkout@v4
@@ -49,12 +83,14 @@ jobs:
 
       - run: npm ci
 
-      - name: Build browser-only static demo
+      - name: Build static site
         run: npm run build
         env:
-          VITE_BASE_PATH: /dokkai-jikkyo-ai/
+          # Defaults to the repository subpath. Set repository variable
+          # PAGES_BASE_PATH=/ for a custom domain.
+          VITE_BASE_PATH: ${{ vars.PAGES_BASE_PATH || format('/{0}/', github.event.repository.name) }}
           VITE_STATIC_HOST: 'true'
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ inputs.api_mode == 'connect_api' && vars.VITE_API_BASE_URL || '' }}
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -63,3 +99,31 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Chromium for published Pages smoke
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Verify published Pages URL in a browser
+        env:
+          PAGES_URL: ${{ needs.deploy.outputs.page_url }}
+          PAGES_BASE_PATH: ${{ vars.PAGES_BASE_PATH || format('/{0}/', github.event.repository.name) }}
+          PAGES_REQUIRE_BROWSER: '1'
+          PAGES_EXPECT_DEMO: ${{ inputs.api_mode == 'browser_demo' && '1' || '0' }}
+          PAGES_EXPECTED_API_ORIGIN: ${{ inputs.api_mode == 'connect_api' && vars.VITE_API_BASE_URL || '' }}
+        run: npm run test:pages-browser

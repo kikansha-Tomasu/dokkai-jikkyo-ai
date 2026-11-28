@@ -103,6 +103,20 @@ try {
     check('favicon is copied into Pages output', fs.existsSync(path.join(outDir, 'favicon.svg')));
     check('Jekyll processing is disabled', fs.existsSync(path.join(outDir, '.nojekyll')));
     check(
+      'static build pins a meta CSP',
+      html.includes('<meta http-equiv="Content-Security-Policy" content="default-src \'self\''),
+    );
+    check(
+      'meta CSP does not rely on unsupported frame-ancestors',
+      !html.includes('frame-ancestors'),
+    );
+    check(
+      'meta CSP allows only expected browser origins',
+      html.includes(
+        "connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com",
+      ),
+    );
+    check(
       'normal dist assets are untouched',
       JSON.stringify(assetNames(repoDistDir)) === JSON.stringify(beforeAssets),
     );
