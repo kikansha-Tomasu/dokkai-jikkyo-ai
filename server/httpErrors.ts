@@ -12,9 +12,10 @@ export class HttpError extends Error {
 export type ErrorInfo = { status: number; message: string };
 
 const GEMINI_LIMIT_PATTERN = /(?:^|\D)429(?:\D|$)|quota|rate\s*limit|レート制限|利用上限/i;
-/** Only an explicit numeric 429 is trustworthy for untagged upstream errors;
- *  words like "quota" also appear in unrelated disk/database errors. */
-const EXPLICIT_429_PATTERN = /(?:^|\D)429(?:\D|$)/;
+/** Only an explicit HTTP 429 status context is trustworthy for untagged upstream errors;
+ *  bare numbers like "position 429" or words like "quota" appear in unrelated errors. */
+const EXPLICIT_429_PATTERN =
+  /(?:\b(?:(?:status(?:\s*code)?|http(?:\/\d(?:\.\d)?)?|error|upstream)\s*[:=]?\s*429|429\s+too\s+many\s+requests)\b|\(429\))/i;
 const GEMINI_AUTH_PATTERN = /api[_\s-]?key|gemini_api_key|unauthenticated/i;
 const GEMINI_SOURCE = Symbol('geminiSource');
 

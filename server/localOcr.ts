@@ -128,6 +128,10 @@ function ensureWorker(): Promise<void> {
       }
     });
 
+    proc.stdin?.on?.('error', () => {
+      // Handled via write callback and process exit listener
+    });
+
     proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim();
       if (text && text.includes('[Local OCR]')) {
@@ -175,21 +179,40 @@ async function sendWorkerCommand(
     throw new Error('Local OCR worker stdin is not writable');
   }
 
+  const proc = workerProc;
   const id = nextReqId++;
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error(`Local OCR timed out after ${timeoutMs}ms`));
+      const reason = `Local OCR timed out after ${timeoutMs}ms`;
+      if (workerProc === proc) {
+        workerProc = null;
+        workerReadyPromise = null;
+        rejectAllPending(reason);
+        try {
+          proc.kill();
+        } catch {
+          // Ignore kill errors on already exited process
+        }
+      }
+      reject(new Error(reason));
     }, timeoutMs);
 
     pending.set(id, { resolve, reject, timer });
-    workerProc!.stdin.write(`${JSON.stringify({ ...payload, id })}\n`);
+    proc.stdin.write(`${JSON.stringify({ ...payload, id })}\n`, (err) => {
+      if (err) {
+        clearTimeout(timer);
+        if (pending.delete(id)) {
+          reject(err);
+        }
+      }
+    });
   });
 }
 
 function stripDataUrlPrefix(dataUrl: string): string {
-  const match = dataUrl.match(/^data:[^;]+;base64,(.+)$/);
-  return match ? match[1] : dataUrl;
+  const match = dataUrl.match(/^data:[^;]+;base64,([\s\S]+)$/);
+  return match ? match[1].replace(/\s+/g, '') : dataUrl;
 }
 
 export async function extractExamOcrFromPages(

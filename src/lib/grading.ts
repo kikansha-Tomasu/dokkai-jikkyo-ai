@@ -49,7 +49,7 @@ export function gradeExamLocally(
         earnedPoints: 0,
         maxPoints: q.points,
         status: 'incorrect',
-        feedback: `不正解（選択: ${pickedChoice?.label ?? raw} / 正解: ${correctChoice?.label ?? q.correctChoiceId}）。${
+        feedback: `不正解（選択: ${pickedChoice?.label ?? raw} / 正解: ${correctChoice?.label ?? q.correctChoiceId ?? q.modelAnswer}）。${
           breakdown?.reason || q.explanationSummary
         }`,
       };
@@ -57,19 +57,36 @@ export function gradeExamLocally(
 
     // Descriptive scoring against rubric items
     const rubric = q.scoringRubric ?? [];
+    const normalizedAnswer = normalizeTextForMatching(raw);
     if (rubric.length === 0) {
-      const lenRatio = Math.min(1, raw.length / Math.max(20, q.modelAnswer.length * 0.5));
-      const earned = Math.round(q.points * lenRatio * 0.7);
+      const normalizedModel = normalizeTextForMatching(q.modelAnswer);
+      const modelTokens = extractKeywords(q.modelAnswer);
+      let earned = 0;
+      if (normalizedModel && normalizedAnswer === normalizedModel) {
+        earned = q.points;
+      } else if (modelTokens.length > 0) {
+        const hits = modelTokens.filter((tok) => normalizedAnswer.includes(tok)).length;
+        const matchRatio = hits / modelTokens.length;
+        earned = Math.min(q.points, Math.round(q.points * matchRatio));
+      }
+      const status =
+        earned >= Math.max(1, Math.ceil(q.points * 0.8))
+          ? 'correct'
+          : earned > 0
+            ? 'partial'
+            : 'incorrect';
       return {
         questionId: q.id,
         earnedPoints: earned,
         maxPoints: q.points,
-        status: earned >= q.points * 0.8 ? 'correct' : earned > 0 ? 'partial' : 'incorrect',
-        feedback: '模範解答と要素を見比べ、言い換えや因果関係が抜け落ちていないか確認しましょう。',
+        status,
+        feedback:
+          status === 'correct'
+            ? '模範解答の重要キーワードを的確に押さえられています！'
+            : '模範解答と要素を見比べ、言い換えや因果関係が抜け落ちていないか確認しましょう。',
       };
     }
 
-    const normalizedAnswer = normalizeTextForMatching(raw);
     const matched: string[] = [];
     const missed: string[] = [];
     let earnedWeight = 0;
@@ -147,6 +164,9 @@ function extractKeywords(point: string): string[] {
     if (/^[一-龥々]{4,}$/.test(run)) {
       for (let i = 0; i <= run.length - 2; i += 2) {
         tokenSet.add(run.slice(i, i + 2));
+      }
+      if (run.length % 2 === 1) {
+        tokenSet.add(run.slice(run.length - 2));
       }
     } else {
       tokenSet.add(run);

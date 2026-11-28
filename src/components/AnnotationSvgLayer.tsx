@@ -105,15 +105,17 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
     return map;
   }, [items]);
 
-  // Paint active / highlighted / hovered marks cleanly on top
+  // Paint active / highlighted / hovered marks cleanly on top (with precomputed original index)
   const orderedItems = useMemo(() => {
-    return [...items].sort((a, b) => {
-      const aPri =
-        a.annotation.id === hoveredId ? 3 : a.isActive ? 2 : a.isHighlighted ? 1 : 0;
-      const bPri =
-        b.annotation.id === hoveredId ? 3 : b.isActive ? 2 : b.isHighlighted ? 1 : 0;
-      return aPri - bPri;
-    });
+    return items
+      .map((item, origIdx) => ({ item, origIdx }))
+      .sort((a, b) => {
+        const aPri =
+          a.item.annotation.id === hoveredId ? 3 : a.item.isActive ? 2 : a.item.isHighlighted ? 1 : 0;
+        const bPri =
+          b.item.annotation.id === hoveredId ? 3 : b.item.isActive ? 2 : b.item.isHighlighted ? 1 : 0;
+        return aPri - bPri;
+      });
   }, [items, hoveredId]);
 
   if (width <= 0 || height <= 0) return null;
@@ -231,7 +233,7 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
         )}
       </defs>
 
-      {orderedItems.map((item) => {
+      {orderedItems.map(({ item, origIdx }) => {
         const {
           annotation,
           stepNumber,
@@ -268,7 +270,6 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
           if (!anyVisible) return null;
         }
 
-        const origIdx = items.indexOf(item);
         const colorPal = COLOR_PALETTE[annotation.color] ?? COLOR_PALETTE.crimson;
         const isHovered = annotation.id === hoveredId;
         const emphasized = isActive || isHighlighted || isHovered;
@@ -319,7 +320,7 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
                   : 'cursor-grab'
                 : 'cursor-pointer'
             }`}
-            style={{ opacity }}
+            style={{ opacity, touchAction: editMode ? 'none' : undefined }}
             onMouseEnter={() => setHoveredId(annotation.id)}
             onMouseLeave={() => setHoveredId((prev) => (prev === annotation.id ? null : prev))}
             onPointerDown={(e) => {
@@ -351,6 +352,9 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
               }
               setDragState(null);
             }}
+            onPointerCancel={() => {
+              setDragState(null);
+            }}
             onClick={(e) => {
               e.stopPropagation();
               if (!editMode) {
@@ -361,7 +365,7 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
             tabIndex={0}
             aria-label={`STEP ${stepNumber}: ${annotation.label || annotation.kind}`}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (!editMode && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 onSelectStep?.(stepNumber, annotation.id);
               }
@@ -967,8 +971,14 @@ function renderPrimitive(args: PrimitiveRenderArgs): React.ReactNode {
       const first = activeRects[0];
       const last = activeRects[activeRects.length - 1];
       // Place slashes strictly in the whitespace just outside the first & last characters!
-      const s1 = `M ${(first.x - 5.5).toFixed(1)} ${(first.y + first.height + 2.5).toFixed(1)} L ${(first.x - 0.5).toFixed(1)} ${(first.y - 2.5).toFixed(1)}`;
-      const s2 = `M ${(last.x + last.width + 0.5).toFixed(1)} ${(last.y + last.height + 2.5).toFixed(1)} L ${(last.x + last.width + 5.5).toFixed(1)} ${(last.y - 2.5).toFixed(1)}`;
+      const s1 =
+        effectiveDirection === 'vertical'
+          ? `M ${(first.x - 2).toFixed(1)} ${(first.y - 1.5).toFixed(1)} L ${(first.x + first.width + 2).toFixed(1)} ${(first.y - 5.5).toFixed(1)}`
+          : `M ${(first.x - 5.5).toFixed(1)} ${(first.y + first.height + 2.5).toFixed(1)} L ${(first.x - 0.5).toFixed(1)} ${(first.y - 2.5).toFixed(1)}`;
+      const s2 =
+        effectiveDirection === 'vertical'
+          ? `M ${(last.x - 2).toFixed(1)} ${(last.y + last.height + 5.5).toFixed(1)} L ${(last.x + last.width + 2).toFixed(1)} ${(last.y + last.height + 1.5).toFixed(1)}`
+          : `M ${(last.x + last.width + 0.5).toFixed(1)} ${(last.y + last.height + 2.5).toFixed(1)} L ${(last.x + last.width + 5.5).toFixed(1)} ${(last.y - 2.5).toFixed(1)}`;
       const w = strokeWidth * 1.1;
       return (
         <>

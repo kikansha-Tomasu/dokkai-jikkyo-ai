@@ -24,6 +24,12 @@ describe('formatApiError', () => {
     );
   });
 
+  it('translates timeout errors into a Japanese message', () => {
+    const err = new Error('signal timed out');
+    err.name = 'TimeoutError';
+    expect(formatApiError(err)).toContain('タイムアウト');
+  });
+
   it('falls back safely for unknown throws', () => {
     expect(formatApiError(null)).toBe('予期しないエラーが発生しました。');
   });

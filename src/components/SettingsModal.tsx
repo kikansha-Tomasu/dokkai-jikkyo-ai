@@ -285,6 +285,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {!health.hasServerApiKey && !draft.apiKey.trim() && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-[#B45309]">
+                    Gemini API を利用するには API キーの入力が必要です（未入力の場合はローカルAIをご利用ください）。
+                  </p>
+                )}
               </div>
 
               <div>
@@ -345,7 +350,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="radio"
                     name="tts-engine"
                     checked={draft.ttsEngine === 'huggingface_tts'}
-                    onChange={() => setDraft({ ...draft, ttsEngine: 'huggingface_tts' })}
+                    onChange={() => {
+                      stopSpeaking();
+                      setVoicePreviewState('idle');
+                      setDraft({ ...draft, ttsEngine: 'huggingface_tts' });
+                    }}
                     className="mt-0.5 accent-[#1C1E21]"
                   />
                   <div>
@@ -366,7 +375,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="radio"
                   name="tts-engine"
                   checked={draft.ttsEngine === 'browser'}
-                  onChange={() => setDraft({ ...draft, ttsEngine: 'browser' })}
+                  onChange={() => {
+                    stopSpeaking();
+                    setVoicePreviewState('idle');
+                    setDraft({ ...draft, ttsEngine: 'browser' });
+                  }}
                   className="mt-0.5 accent-[#1C1E21]"
                 />
                 <div>
@@ -387,7 +400,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="radio"
                     name="tts-engine"
                     checked={draft.ttsEngine === 'gemini_tts'}
-                    onChange={() => setDraft({ ...draft, ttsEngine: 'gemini_tts' })}
+                    onChange={() => {
+                      stopSpeaking();
+                      setVoicePreviewState('idle');
+                      setDraft({ ...draft, ttsEngine: 'gemini_tts' });
+                    }}
                     className="mt-0.5 accent-[#1D4ED8]"
                   />
                   <div>

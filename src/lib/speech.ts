@@ -627,7 +627,15 @@ export async function speakCommentary(
     if (audioCtx) {
       try {
         if (audioCtx.state === 'suspended') {
-          await audioCtx.resume();
+          await Promise.race([
+            audioCtx.resume(),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('AudioContext resume timed out')), 500),
+            ),
+          ]);
+        }
+        if (audioCtx.state !== 'running') {
+          throw new Error(`AudioContext not running (${audioCtx.state})`);
         }
         let decoded = asset.decodedBuffer;
         if (!decoded) {
@@ -803,7 +811,7 @@ export async function speakCommentary(
   };
 
   // 1. Local AI Voice (Style-Bert-VITS2 JP + Supertonic-3 EN)
-  if (engine === 'huggingface_tts') {
+  if (engine === 'huggingface_tts' && !isDemoOnlyStaticHost && options.health?.ok !== false) {
     options.onLoadingChange?.(true);
     try {
       const asset = await resolveHfAudioAsset(clean, options.settings, options.phase);

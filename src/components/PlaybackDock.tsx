@@ -1,8 +1,9 @@
 import { buildStepBulletPoints } from '@/lib/stepBullets.ts';
-import type { CommentaryStep, InkMode } from '@shared/types.ts';
+import type { CommentaryStep } from '@shared/types.ts';
 import {
   ChevronLeft,
   ChevronRight,
+  Layers,
   Pause,
   Play,
   SkipBack,
@@ -28,10 +29,10 @@ interface PlaybackDockProps {
   isPlaying: boolean;
   hasPlaybackStarted?: boolean;
   isPausedMidStep?: boolean;
+  hasCompletedFinalStep?: boolean;
   playbackSpeed: number;
   voiceEnabled: boolean;
   audioTelemetry?: PlaybackAudioTelemetry;
-  inkMode?: InkMode;
   onStepChange: (index: number) => void;
   onTogglePlay: () => void;
   onSpeedChange: (speed: number) => void;
@@ -47,6 +48,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
   isPlaying,
   hasPlaybackStarted = false,
   isPausedMidStep = false,
+  hasCompletedFinalStep = false,
   playbackSpeed,
   voiceEnabled,
   audioTelemetry,
@@ -54,6 +56,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
   onTogglePlay,
   onSpeedChange,
   onToggleVoice,
+  onSwitchToResult,
 }) => {
   const step = steps[currentStepIndex];
   const bullets = useMemo(() => (step ? buildStepBulletPoints(step) : []), [step]);
@@ -128,7 +131,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
                 title={`STEP ${s.stepNumber}: ${s.title}`}
                 aria-label={`ステップ${s.stepNumber}: ${s.title}`}
                 aria-current={isCurrent ? 'step' : undefined}
-                className="flex-1 py-1.5 focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
+                className="step-progress-segment flex-1 py-1.5 focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
               >
                 <span
                   className="block h-2 w-full rounded-full transition-all"
@@ -170,7 +173,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
               type="button"
               onClick={onTogglePlay}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1E21] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#334155]"
-              aria-label={`${isPlaying ? '一時停止' : isPausedMidStep ? '再開' : currentStepIndex >= steps.length - 1 ? '最初から再生' : '実況再生'} (Space)`}
+              aria-label={`${isPlaying ? '一時停止' : isPausedMidStep ? '再開' : hasCompletedFinalStep ? '最初から再生' : '実況再生'} (Space)`}
             >
               {isPlaying ? (
                 <>
@@ -182,7 +185,7 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
                   <Play className="h-4 w-4" />
                   {isPausedMidStep
                     ? '再開'
-                    : currentStepIndex >= steps.length - 1
+                    : hasCompletedFinalStep
                       ? '最初から再生'
                       : '実況再生'}
                 </>
@@ -267,6 +270,22 @@ export const PlaybackDock: React.FC<PlaybackDockProps> = ({
             </div>
           </div>
         </div>
+
+        {hasCompletedFinalStep && !isPlaying && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#DFD8CA] bg-[#FAF8F3] px-3 py-2">
+            <span className="text-xs font-semibold text-[#334155]">
+              全ステップの実況が完了しました
+            </span>
+            <button
+              type="button"
+              onClick={onSwitchToResult}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1C1E21] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#334155]"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              結果・解説を見る
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

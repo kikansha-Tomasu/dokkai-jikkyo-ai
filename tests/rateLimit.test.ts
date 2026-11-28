@@ -50,4 +50,12 @@ describe('RateLimiter', () => {
     // At most one window worth of clients (~10) can still be live.
     expect(limiter.size).toBeLessThan(20);
   });
+
+  it('enforces maxEntries cap under an in-window burst of distinct clients', () => {
+    const limiter = new RateLimiter({ '/api/chat': { limit: 1, windowMs: 60_000 } }, () => 0, 50);
+    for (let i = 0; i < 200; i += 1) {
+      limiter.check('/api/chat', `burst-${i}`);
+    }
+    expect(limiter.size).toBeLessThanOrEqual(50);
+  });
 });

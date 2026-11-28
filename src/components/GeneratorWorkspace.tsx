@@ -69,6 +69,15 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isGrading, setIsGrading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isValidationError, setIsValidationError] = useState(false);
+  const unmountedRef = React.useRef(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!drillPreset) return;
@@ -83,10 +92,12 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
 
   const handleGenerate = async () => {
     if (!difficulty) {
+      setIsValidationError(true);
       setErrorMsg('難易度を選択してください。');
       return;
     }
     setErrorMsg(null);
+    setIsValidationError(false);
     setIsGenerating(true);
     try {
       const { draft, usedDemoFallback } = await generateExamRequest({
@@ -97,17 +108,25 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
         format,
         topic: topic.trim() || undefined,
       });
+      if (unmountedRef.current) return;
       if (usedDemoFallback && !settings.preferDemoMode && !isDemoOnlyStaticHost) {
+        const missingGeminiKey =
+          settings.aiProvider === 'gemini' && !settings.apiKey.trim() && !health.hasServerApiKey;
         setErrorMsg(
-          'サーバーに接続できないため作問できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
+          missingGeminiKey
+            ? 'Gemini APIキーが未設定です。AI設定からAPIキーを入力するか、ローカルAIに切り替えてください。'
+            : 'サーバーに接続できないため作問できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
         );
         return;
       }
       setActiveDraft(draft);
     } catch (err) {
+      if (unmountedRef.current) return;
       setErrorMsg(formatApiError(err));
     } finally {
-      setIsGenerating(false);
+      if (!unmountedRef.current) {
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -119,6 +138,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
   }) => {
     if (!activeDraft) return;
     setErrorMsg(null);
+    setIsValidationError(false);
     setIsGrading(true);
 
     try {
@@ -128,6 +148,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
         draft: activeDraft,
         userAnswers: payload.answers,
       });
+      if (unmountedRef.current) return;
 
       const totalScore = result.grades.reduce((s, g) => s + g.earnedPoints, 0);
       const maxScore = result.grades.reduce((s, g) => s + g.maxPoints, 0);
@@ -163,9 +184,12 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
       setActiveDraft(null);
       onSessionCompleted(session);
     } catch (err) {
+      if (unmountedRef.current) return;
       setErrorMsg(formatApiError(err));
     } finally {
-      setIsGrading(false);
+      if (!unmountedRef.current) {
+        setIsGrading(false);
+      }
     }
   };
 
@@ -188,13 +212,15 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
           <span>{errorMsg}</span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
-          >
-            AI設定を開く
-          </button>
+          {!isValidationError && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
+            >
+              AI設定を開く
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -349,6 +375,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => setTopic(preset)}
+                  aria-pressed={topic === preset}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                     topic === preset
                       ? 'border-[#1C1E21] bg-[#1C1E21] text-white'
@@ -363,6 +390,7 @@ export const GeneratorWorkspace: React.FC<GeneratorWorkspaceProps> = ({
               type="text"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
+              aria-label="テーマ自由入力（任意）"
               placeholder="テーマ自由入力（空欄でおまかせ）"
               className="w-full rounded-xl border border-[#D8D0C1] bg-[#FAF8F4] px-3.5 py-2 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
             />

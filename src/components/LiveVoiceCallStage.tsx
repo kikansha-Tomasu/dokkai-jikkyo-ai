@@ -145,13 +145,6 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
       streamRef.current = stream;
       setCameraOn(true);
 
-      // Attach stream on next tick once <video> mounts
-      window.setTimeout(() => {
-        if (requestId !== cameraRequestRef.current || !videoRef.current || !streamRef.current) return;
-        videoRef.current.srcObject = streamRef.current;
-        void videoRef.current.play().catch(() => undefined);
-      }, 40);
-
       // Stream 1 FPS JPEG frames cleanly over Gemini Live `video` channel
       frameIntervalRef.current = window.setInterval(captureVideoFrame, 1000);
     } catch {
@@ -160,6 +153,13 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
       stopLiveCamera();
     }
   };
+
+  // Attach active camera stream reliably once <video> mounts
+  useEffect(() => {
+    if (!cameraOn || !videoRef.current || !streamRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    void videoRef.current.play().catch(() => undefined);
+  }, [cameraOn]);
 
   const handleSnapPaper = () => {
     onSendPaperSnapshot();
@@ -348,8 +348,8 @@ export const LiveVoiceCallStage: React.FC<LiveVoiceCallStageProps> = ({
             </button>
           )}
 
-          {/* Send Current Exam Paper Snapshot */}
-          {hasPaperSnapshot && (
+          {/* Send Current Exam Paper Snapshot (Gemini Live multimodal only) */}
+          {mode === 'gemini_live' && hasPaperSnapshot && (
             <button
               type="button"
               onClick={handleSnapPaper}

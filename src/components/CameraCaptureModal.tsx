@@ -21,6 +21,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
+  maxPages?: number;
   onImportPages: (pages: PageImageData[]) => void;
   onClose: () => void;
 }
@@ -29,6 +30,7 @@ const MAX_CAPTURE_EDGE = 1600;
 
 export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   isOpen,
+  maxPages = 6,
   onImportPages,
   onClose,
 }) => {
@@ -121,9 +123,16 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     [stopStream],
   );
 
+  // Reset captured pages only when the modal opens/closes (never when switching facingMode!)
   useEffect(() => {
     if (isOpen) {
       setCapturedPages([]);
+      setLastCorrectionInfo(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
       void startCamera(facingMode);
     } else {
       stopStream();
@@ -374,12 +383,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
           {/* Shutter Action Row */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[#525866]">
-              撮影済み: <strong className="text-[#1C1E21]">{capturedPages.length}枚</strong>
+              撮影済み: <strong className="text-[#1C1E21]">{capturedPages.length} / {maxPages}枚</strong>
             </span>
             <button
               type="button"
               onClick={() => void handleCapture()}
-              disabled={!cameraReady || isProcessingShot || capturedPages.length >= 6}
+              disabled={!cameraReady || isProcessingShot || capturedPages.length >= maxPages}
               className="inline-flex items-center gap-2 rounded-full bg-[#C92A2A] px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#B91C1C] disabled:opacity-40"
             >
               {isProcessingShot ? (

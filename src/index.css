@@ -229,7 +229,7 @@
 /* Touch targets: apply only to coarse pointers so dense desktop exam layouts
  * keep their intended spacing while phones get WCAG 2.5.5-sized controls. */
 @media (pointer: coarse) {
-  button:not(:disabled):not(.vertical-underline-badge),
+  button:not(:disabled):not(.vertical-underline-badge):not(.step-progress-segment),
   [role="button"]:not([aria-disabled="true"]),
   a[href],
   select:not(:disabled),
@@ -237,6 +237,11 @@
   input[type="radio"]:not(:disabled) {
     min-height: 44px;
     min-width: 44px;
+  }
+
+  button.step-progress-segment:not(:disabled) {
+    min-height: 44px;
+    min-width: 0;
   }
 
   input[type="text"]:not(:disabled),
@@ -315,7 +320,11 @@
   .exam-paper {
     box-shadow: none !important;
     border-color: #CBD5E1 !important;
-    break-inside: avoid;
     margin-bottom: 16px;
+  }
+
+  .vertical-exam-flow {
+    max-height: none !important;
+    overflow: visible !important;
   }
 }

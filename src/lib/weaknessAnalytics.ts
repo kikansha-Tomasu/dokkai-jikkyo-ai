@@ -1,5 +1,6 @@
 import { SUBJECT_META } from '@shared/techniques.ts';
 import type {
+  DifficultyLevel,
   ExamSession,
   QuestionFormatPreference,
   Subject,
@@ -78,6 +79,7 @@ export function analyzeWeaknesses(sessions: ExamSession[]): WeaknessReport {
       descriptiveMisses: number;
       choiceMisses: number;
       latestFeedback: string;
+      latestDifficulty?: DifficultyLevel;
       missedRubrics: string[];
     }
   >();
@@ -102,6 +104,7 @@ export function analyzeWeaknesses(sessions: ExamSession[]): WeaknessReport {
         descriptiveMisses: 0,
         choiceMisses: 0,
         latestFeedback: '',
+        latestDifficulty: undefined,
         missedRubrics: [],
       };
 
@@ -110,7 +113,11 @@ export function analyzeWeaknesses(sessions: ExamSession[]): WeaknessReport {
         bucket.missCount += 1;
         if (q?.type === 'descriptive') bucket.descriptiveMisses += 1;
         else bucket.choiceMisses += 1;
-        if (grade.feedback) bucket.latestFeedback = grade.feedback;
+        // gradedAll is ordered newest-first, so keep the first (most recent) feedback & difficulty
+        if (grade.feedback && !bucket.latestFeedback) bucket.latestFeedback = grade.feedback;
+        if (session.difficulty && !bucket.latestDifficulty) {
+          bucket.latestDifficulty = session.difficulty;
+        }
         if (grade.missedRubricPoints) {
           bucket.missedRubrics.push(...grade.missedRubricPoints);
         }
@@ -145,6 +152,7 @@ export function analyzeWeaknesses(sessions: ExamSession[]): WeaknessReport {
           `${SUBJECT_META[b.subject].name}の「${b.techniqueTag}」で失点傾向があります${rubricHint}。`,
         drillPreset: {
           subject: b.subject,
+          difficulty: b.latestDifficulty ?? 'kyotsu',
           format,
           topic: `${b.techniqueTag}を徹底強化する入試問題${rubricHint}`,
           reason: `${SUBJECT_META[b.subject].name}「${b.techniqueTag}」の弱点克服特訓`,
@@ -172,6 +180,7 @@ export function analyzeWeaknesses(sessions: ExamSession[]): WeaknessReport {
             : `${meta.name}は好調（平均${st.avgScorePct}%）です！さらに難度の高い実践問題で「${coreTech}」を盤石にしましょう。`,
         drillPreset: {
           subject: st.subject,
+          difficulty: 'kyotsu',
           format: 'mixed',
           topic: meta.presets[0] ?? `${coreTech}を鍛える標準問題`,
           reason: `${meta.name}「${coreTech}」の診断＆実戦演習`,

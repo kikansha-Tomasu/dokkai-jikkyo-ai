@@ -265,6 +265,10 @@ export function ensureWorker(): Promise<void> {
       }
     });
 
+    proc.stdin?.on?.('error', () => {
+      // Handled via write callback and process exit listener
+    });
+
     proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim();
       if (text && text.includes('[Local LLM Worker]')) {
@@ -318,40 +322,76 @@ async function sendWorkerCommand(
     throw new Error('Local LLM worker stdin is not writable');
   }
 
+  const proc = workerProc;
   const id = nextReqId++;
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingReqs.delete(id);
-      reject(new LocalLlmTimeoutError(`Local LLM worker timed out after ${timeoutMs}ms`));
+      const reason = `Local LLM worker timed out after ${timeoutMs}ms`;
+      if (workerProc === proc) {
+        llmLastError = reason;
+        llmReady = false;
+        llmLoading = false;
+        workerProc = null;
+        workerReadyPromise = null;
+        rejectAllPending(reason);
+        try {
+          proc.kill();
+        } catch {
+          // Ignore kill errors on already exited process
+        }
+      }
+      reject(new LocalLlmTimeoutError(reason));
     }, timeoutMs);
 
     pendingReqs.set(id, { resolve, reject, timer });
-    workerProc!.stdin.write(`${JSON.stringify({ ...payload, id })}\n`);
+    proc.stdin.write(`${JSON.stringify({ ...payload, id })}\n`, (err) => {
+      if (err) {
+        clearTimeout(timer);
+        if (pendingReqs.delete(id)) {
+          reject(err);
+        }
+      }
+    });
   });
 }
+
+let warmupPromise: Promise<boolean> | null = null;
 
 export async function warmupLocalLlm(): Promise<boolean> {
   const modelPath = resolveLocalLlmModelPath();
   if (!modelPath || !fs.existsSync(WORKER_SCRIPT)) return false;
   if (llmReady) return true;
-  llmLoading = true;
-  try {
-    const runWarmup = async (): Promise<boolean> => {
-      // A queued prompt may have already readied the model while we waited.
-      if (llmReady) return true;
-      await sendWorkerCommand({ cmd: 'warmup', modelPath }, 120_000);
-      llmReady = true;
-      return true;
-    };
-    // Share the GPU queue with prompts; otherwise warmup can time out behind a long inference.
-    return await enqueueLlmJob(runWarmup);
-  } catch (err) {
-    llmLastError = err instanceof Error ? err.message : String(err);
-    console.warn('[Local LLM] Background warmup skipped:', llmLastError);
-    return false;
-  } finally {
-    llmLoading = false;
-  }
+  if (warmupPromise) return warmupPromise;
+  let run: Promise<boolean> | null = null;
+  run = (async (): Promise<boolean> => {
+    try {
+      const runWarmup = async (): Promise<boolean> => {
+        // A queued prompt may have already readied the model while we waited.
+        if (llmReady) return true;
+        llmLoading = true;
+        try {
+          await sendWorkerCommand({ cmd: 'warmup', modelPath }, 120_000);
+          llmReady = true;
+          return true;
+        } finally {
+          llmLoading = false;
+        }
+      };
+      // Share the GPU queue with prompts; otherwise warmup can time out behind a long inference.
+      return await enqueueLlmJob(runWarmup);
+    } catch (err) {
+      llmLastError = err instanceof Error ? err.message : String(err);
+      console.warn('[Local LLM] Background warmup skipped:', llmLastError);
+      return false;
+    } finally {
+      if (warmupPromise === run) {
+        warmupPromise = null;
+      }
+    }
+  })();
+  warmupPromise = run;
+  return run;
 }
 
 async function runStructuredJsonPrompt<T>(params: {
@@ -695,8 +735,9 @@ export async function analyzeExamLocally(params: {
     // Upgrade solving & review steps with the real LLM answers and monologues
     const enrichedSteps: CommentaryStep[] = baseSession.steps.map((step) => {
       if (step.phase === 'solving' && step.relatedQuestionId) {
-        const q = enrichedQuestions.find((item) => item.id === step.relatedQuestionId);
-        const sol = solMap.get(step.relatedQuestionId);
+        const qIdx = enrichedQuestions.findIndex((item) => item.id === step.relatedQuestionId);
+        const q = qIdx >= 0 ? enrichedQuestions[qIdx] : undefined;
+        const sol = solMap.get(step.relatedQuestionId) ?? (qIdx >= 0 ? data.solutions?.[qIdx] : undefined);
         const updatedAnnotations: Annotation[] = step.annotations.filter(
           (a) => a.kind !== 'check' && a.kind !== 'strike',
         );
@@ -1223,7 +1264,15 @@ export async function gradeAndCommentaryLocally(params: {
         };
       }
 
-      const earned = Math.max(0, Math.min(q.points, Math.round(Number(llmG.earnedPoints) || baseGrade.earnedPoints)));
+      const rawEarned: unknown = llmG.earnedPoints;
+      const parsedPoints =
+        typeof rawEarned === 'number'
+          ? rawEarned
+          : typeof rawEarned === 'string' && rawEarned.trim() !== ''
+            ? Number(rawEarned)
+            : Number.NaN;
+      const rawPoints = Number.isFinite(parsedPoints) ? parsedPoints : baseGrade.earnedPoints;
+      const earned = Math.max(0, Math.min(q.points, Math.round(rawPoints)));
       return {
         ...baseGrade,
         earnedPoints: earned,

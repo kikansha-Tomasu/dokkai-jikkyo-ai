@@ -77,10 +77,12 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef<ChatMessage[]>(session.chatHistory ?? []);
   const interactionIdRef = useRef<string | undefined>(session.lastChatInteractionId);
+  const activeSessionIdRef = useRef<string>(session.id);
 
   const messages = session.chatHistory ?? [];
   messagesRef.current = messages;
   interactionIdRef.current = session.lastChatInteractionId;
+  activeSessionIdRef.current = session.id;
 
   const currentStep = session.steps[currentStepIndex];
   const micSupported = isVoiceInputSupported();
@@ -125,8 +127,18 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
     });
   }, [settings, health, session, currentStepIndex]);
 
-  // Clean up any active Live WebSocket / Local Live mic / TTS on unmount or session switch
+  // Clean up any active Live WebSocket / Local Live mic / TTS and reset UI state on unmount or session switch
   useEffect(() => {
+    setLiveCallMode('off');
+    setLiveState('disconnected');
+    setIsListening(false);
+    setErrorMsg(null);
+    setInput('');
+    setIsSending(false);
+    setSpeakingMessageId(null);
+    setLiveUserInterim('');
+    setLiveAiInterim('');
+    setLiveNotice(null);
     return () => {
       recHandleRef.current?.stop();
       stopSpeaking();
@@ -219,6 +231,17 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
     setSpeakingMessageId(null);
     recHandleRef.current?.stop();
     setIsListening(false);
+    // Disconnect any previous live client before starting a new call
+    if (liveClientRef.current) {
+      const prev = liveClientRef.current;
+      liveClientRef.current = null;
+      void prev.disconnect();
+    }
+    if (localLiveClientRef.current) {
+      const prev = localLiveClientRef.current;
+      localLiveClientRef.current = null;
+      void prev.disconnect();
+    }
 
     if (canUseGeminiLive) {
       setLiveCallMode('gemini_live');
@@ -268,7 +291,9 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
           examSession: session,
           currentStepNumber: currentStep?.stepNumber ?? 1,
         });
-        setLiveModelLabel(model);
+        if (liveClientRef.current === client) {
+          setLiveModelLabel(model);
+        }
       } catch (err) {
         // A superseded connect may reject after a newer one has taken over.
         if (err instanceof LiveConnectCancelledError) return;
@@ -291,20 +316,48 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
 
     const localClient = new LocalLiveTutorClient({
       onStateChange: (st) => {
+        if (localLiveClientRef.current !== localClient) return;
         setLiveState(st);
         if (st === 'disconnected') {
           setLiveCallMode('off');
         }
       },
-      onUserInterimTranscript: (txt) => setLiveUserInterim(txt),
-      onAiInterimTranscript: (txt) => setLiveAiInterim(txt),
-      onTurnFinalized: (turn) => appendLiveTurnToHistory(turn),
-      onMicLevel: (lvl) => setMicLevel(lvl),
-      onAiLevel: (lvl) => setAiLevel(lvl),
-      onJumpToStep: (stepNum) => onJumpToStep(stepNum),
-      onSpeechCaptureChange: (capturing) => setIsCapturingSpeech(capturing),
-      onNotice: (notice) => setLiveNotice(notice),
-      onError: (msg) => setErrorMsg(msg),
+      onUserInterimTranscript: (txt) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setLiveUserInterim(txt);
+      },
+      onAiInterimTranscript: (txt) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setLiveAiInterim(txt);
+      },
+      onTurnFinalized: (turn) => {
+        if (localLiveClientRef.current !== localClient) return;
+        appendLiveTurnToHistory(turn);
+      },
+      onMicLevel: (lvl) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setMicLevel(lvl);
+      },
+      onAiLevel: (lvl) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setAiLevel(lvl);
+      },
+      onJumpToStep: (stepNum) => {
+        if (localLiveClientRef.current !== localClient) return;
+        onJumpToStep(stepNum);
+      },
+      onSpeechCaptureChange: (capturing) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setIsCapturingSpeech(capturing);
+      },
+      onNotice: (notice) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setLiveNotice(notice);
+      },
+      onError: (msg) => {
+        if (localLiveClientRef.current !== localClient) return;
+        setErrorMsg(msg);
+      },
     });
 
     localLiveClientRef.current = localClient;
@@ -316,8 +369,10 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         examSession: session,
         currentStepIndex,
       });
+      if (localLiveClientRef.current !== localClient) return;
       setLiveModelLabel(modelLabel);
     } catch {
+      if (localLiveClientRef.current !== localClient) return;
       localLiveClientRef.current = null;
       setLiveCallMode('off');
     }
@@ -445,6 +500,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
       spokenByVoice: fromVoice,
     };
 
+    const originSessionId = session.id;
     const withUser = [...messagesRef.current, userMsg];
     messagesRef.current = withUser;
     onUpdateChat(withUser, interactionIdRef.current);
@@ -459,6 +515,7 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         currentStepIndex,
         previousInteractionId: interactionIdRef.current,
       });
+      if (activeSessionIdRef.current !== originSessionId) return;
 
       const assistantMsg: ChatMessage = {
         id: `chat_a_${Date.now()}`,
@@ -481,9 +538,12 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         speakMessage(assistantMsg.id, assistantMsg.text, false);
       }
     } catch (err) {
+      if (activeSessionIdRef.current !== originSessionId) return;
       setErrorMsg(err instanceof Error ? err.message : '質問の送信に失敗しました。');
     } finally {
-      setIsSending(false);
+      if (activeSessionIdRef.current === originSessionId) {
+        setIsSending(false);
+      }
     }
   };
 

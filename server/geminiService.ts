@@ -88,11 +88,11 @@ async function createTaggedAuthToken(
 }
 
 function stripDataUrlPrefix(dataUrl: string): { mimeType: string; base64: string } {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  const match = dataUrl.match(/^data:([^;]+);base64,([\s\S]+)$/);
   if (match) {
-    return { mimeType: match[1], base64: match[2] };
+    return { mimeType: match[1], base64: match[2].replace(/\s+/g, '') };
   }
-  return { mimeType: 'image/png', base64: dataUrl };
+  return { mimeType: 'image/png', base64: dataUrl.replace(/\s+/g, '') };
 }
 
 export async function analyzeUploadedExam(params: {

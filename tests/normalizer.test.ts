@@ -98,4 +98,48 @@ describe('server/normalizer', () => {
     expect(grades[0].earnedPoints).toBe(30);
     expect(grades[0].status).toBe('correct');
   });
+
+  it('does not coerce null or empty-string pageIndex to 0 for text-only annotations', () => {
+    const session = normalizeAnalyzedSession(
+      {
+        subject: 'modern_jp',
+        title: 'テキスト問題',
+        writingDirection: 'vertical',
+        blocks: [{ id: 'p1', text: 'しかし、これは重要である。' }],
+        questions: [],
+        steps: [
+          {
+            phase: 'reading',
+            title: 'テスト',
+            techniqueTag: '逆接',
+            techniqueRule: 'ルール',
+            monologue: '実況',
+            annotations: [
+              {
+                kind: 'box',
+                color: 'emerald',
+                category: 'logic',
+                target: { blockId: 'p1', quote: 'しかし', pageIndex: null },
+              },
+              {
+                kind: 'underline',
+                color: 'crimson',
+                category: 'logic',
+                target: { blockId: 'p1', quote: '重要', pageIndex: '' },
+              },
+            ],
+          },
+        ],
+        readingMap: {
+          mainTheme: '主題',
+          thesisSummary: '要旨',
+          structureNodes: [],
+          overallAdvice: '助言',
+        },
+      },
+      { subjectHint: 'auto', usedModel: 'test' },
+    );
+    expect(session.steps[0].annotations[0].target.pageIndex).toBeUndefined();
+    expect(session.steps[0].annotations[1].target.pageIndex).toBeUndefined();
+  });
 });

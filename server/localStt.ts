@@ -138,6 +138,10 @@ function ensureSttWorker(): Promise<void> {
       }
     });
 
+    proc.stdin?.on?.('error', () => {
+      // Handled via write callback and process exit listener
+    });
+
     proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim();
       if (text && text.includes('[Local STT Worker]')) {
@@ -190,15 +194,37 @@ async function sendSttCommand(
   if (!sttProc || sttProc.killed || !sttProc.stdin.writable) {
     throw new Error('Local STT worker stdin is not writable');
   }
+  const proc = sttProc;
   const id = nextReqId++;
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingReqs.delete(id);
-      reject(new Error(`Local STT timed out after ${timeoutMs}ms`));
+      const reason = `Local STT timed out after ${timeoutMs}ms`;
+      if (sttProc === proc) {
+        sttLastError = reason;
+        sttReady = false;
+        sttLoading = false;
+        sttProc = null;
+        sttBootPromise = null;
+        rejectAllPending(reason);
+        try {
+          proc.kill();
+        } catch {
+          // Ignore kill errors on already exited process
+        }
+      }
+      reject(new Error(reason));
     }, timeoutMs);
 
     pendingReqs.set(id, { resolve, reject, timer });
-    sttProc!.stdin.write(`${JSON.stringify({ ...payload, id })}\n`);
+    proc.stdin.write(`${JSON.stringify({ ...payload, id })}\n`, (err) => {
+      if (err) {
+        clearTimeout(timer);
+        if (pendingReqs.delete(id)) {
+          reject(err);
+        }
+      }
+    });
   });
 }
 

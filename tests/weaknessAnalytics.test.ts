@@ -62,5 +62,36 @@ describe('weaknessAnalytics', () => {
     expect(report.overallAvgPct).toBeNull();
     expect(report.weaknesses.length).toBeGreaterThanOrEqual(1);
     expect(report.weaknesses[0].severity).toBe('tip');
+    expect(report.weaknesses[0].drillPreset.difficulty).toBe('kyotsu');
+  });
+
+  it('keeps the newest feedback and carries difficulty into drillPreset when multiple sessions exist', () => {
+    const base = createDemoSession('modern_jp');
+    const makeGraded = (id: string, feedback: string, difficulty: 'kyotsu' | 'sokei_kyutei'): ExamSession => ({
+      ...base,
+      id,
+      difficulty,
+      userAttempt: {
+        submittedAt: new Date().toISOString(),
+        elapsedSeconds: 300,
+        answers: { q1: 'q1_c1' },
+        eliminatedChoices: {},
+        scratchMarks: [],
+        grades: [
+          { questionId: 'q1', earnedPoints: 0, maxPoints: 35, status: 'incorrect', feedback },
+        ],
+        totalScore: 0,
+        maxScore: 35,
+        overallDiagnosis: '復習しよう',
+      },
+    });
+
+    // Sessions are ordered newest-first as returned by loadHistory()
+    const report = analyzeWeaknesses([
+      makeGraded('newest', '最新の講評です', 'sokei_kyutei'),
+      makeGraded('older', '古い講評です', 'kyotsu'),
+    ]);
+    expect(report.weaknesses[0].summary).toBe('最新の講評です');
+    expect(report.weaknesses[0].drillPreset.difficulty).toBe('sokei_kyutei');
   });
 });

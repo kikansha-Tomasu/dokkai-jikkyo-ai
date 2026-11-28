@@ -79,7 +79,12 @@ function normalizeTarget(raw: unknown, maxPageIndex: number): AnnotationTarget {
   const boxes = Array.isArray(obj.boxes_2d)
     ? obj.boxes_2d.map((b) => normalizeBox2D(b)).filter((b): b is Box2D => Boolean(b))
     : undefined;
-  const rawPage = typeof obj.pageIndex === 'number' ? obj.pageIndex : Number(obj.pageIndex);
+  const rawPage =
+    typeof obj.pageIndex === 'number'
+      ? obj.pageIndex
+      : typeof obj.pageIndex === 'string' && obj.pageIndex.trim() !== ''
+        ? Number(obj.pageIndex)
+        : Number.NaN;
   const pageIndex = Number.isFinite(rawPage)
     ? clamp(Math.floor(rawPage), 0, Math.max(0, maxPageIndex))
     : box

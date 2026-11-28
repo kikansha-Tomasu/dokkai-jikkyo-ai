@@ -59,6 +59,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   const [queuedJobs, setQueuedJobs] = useState(0);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isValidationError, setIsValidationError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const queueTimerRef = useRef<number | null>(null);
   const analysisCancelledRef = useRef(false);
@@ -76,29 +77,49 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
     if (files.length === 0) return;
 
     setErrorMsg(null);
+    setIsValidationError(false);
     setIsRenderingFiles(true);
     try {
+      const remainingSlots = Math.max(0, 6 - pages.length);
+      if (remainingSlots === 0) {
+        setIsValidationError(true);
+        setErrorMsg('ページ数は最大6ページまでです。不要なページを削除してから追加してください。');
+        return;
+      }
       const rendered: PageImageData[] = [];
+      let truncated = false;
       for (const file of files) {
-        if (rendered.length >= 6) break;
+        if (rendered.length >= remainingSlots) {
+          truncated = true;
+          break;
+        }
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
           // PDF.js is large; load it only when a PDF is actually selected.
           const { pdfFileToPageImages } = await import('@/lib/pdfRenderer.ts');
           const pdfPages = await pdfFileToPageImages(file, rendered.length);
-          rendered.push(...pdfPages.slice(0, 6 - rendered.length));
+          if (pdfPages.length > remainingSlots - rendered.length) {
+            truncated = true;
+          }
+          rendered.push(...pdfPages.slice(0, remainingSlots - rendered.length));
         } else if (file.type.startsWith('image/')) {
           rendered.push(await renderImageFile(file, rendered.length));
         }
       }
       if (rendered.length === 0) {
+        setIsValidationError(true);
         setErrorMsg('PNG・JPG・WebP画像またはPDFファイルを選択してください。');
       } else {
         setPages((prev) =>
           [...prev, ...rendered].slice(0, 6).map((p, idx) => ({ ...p, pageIndex: idx })),
         );
+        if (truncated) {
+          setIsValidationError(true);
+          setErrorMsg('最大6ページまでのため、7ページ目以降は省略されました。');
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message.trim() : '';
+      setIsValidationError(true);
       setErrorMsg(
         msg && /[ぁ-んァ-ン一-龯]/.test(msg)
           ? msg
@@ -111,11 +132,14 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
 
   const handleAnalyze = async () => {
     setErrorMsg(null);
+    setIsValidationError(false);
     if (inputMode === 'file' && pages.length === 0) {
+      setIsValidationError(true);
       setErrorMsg('まず試験問題の画像またはPDFを追加してください。');
       return;
     }
     if (inputMode === 'text' && rawText.trim().length < 20) {
+      setIsValidationError(true);
       setErrorMsg('本文や設問のテキストを20文字以上入力してください。');
       return;
     }
@@ -141,8 +165,12 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
       });
       if (usedDemoFallback && !settings.preferDemoMode && !isDemoOnlyStaticHost) {
         if (analysisCancelledRef.current) return;
+        const missingGeminiKey =
+          settings.aiProvider === 'gemini' && !settings.apiKey.trim() && !health.hasServerApiKey;
         setErrorMsg(
-          'サーバーに接続できないため解析できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
+          missingGeminiKey
+            ? 'Gemini APIキーが未設定です。AI設定からAPIキーを入力するか、ローカルAIに切り替えてください。'
+            : 'サーバーに接続できないため解析できませんでした。バックエンドの起動を確認するか、AI設定でデモモードを明示してください。',
         );
         return;
       }
@@ -166,6 +194,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
   const handleEnhanceAllPages = async () => {
     if (pages.length === 0 || isEnhancingPages) return;
     setErrorMsg(null);
+    setIsValidationError(false);
     setIsEnhancingPages(true);
     try {
       const updated: PageImageData[] = [];
@@ -176,6 +205,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           autoDeskew: true,
           autoTrimMargins: true,
         });
+        if (analysisCancelledRef.current) return;
         updated.push({
           ...p,
           dataUrl: res.dataUrl,
@@ -183,11 +213,17 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           height: res.height,
         });
       }
-      setPages(updated);
+      if (!analysisCancelledRef.current) {
+        setPages(updated);
+      }
     } catch (err) {
-      setErrorMsg(formatApiError(err));
+      if (!analysisCancelledRef.current) {
+        setErrorMsg(formatApiError(err));
+      }
     } finally {
-      setIsEnhancingPages(false);
+      if (!analysisCancelledRef.current) {
+        setIsEnhancingPages(false);
+      }
     }
   };
 
@@ -277,11 +313,17 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                   e.preventDefault();
                   setIsDragging(true);
                 }}
-                onDragLeave={() => setIsDragging(false)}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setIsDragging(false);
+                  }
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
                   setIsDragging(false);
-                  handleFiles(e.dataTransfer.files);
+                  if (!isEnhancingPages) {
+                    handleFiles(e.dataTransfer.files);
+                  }
                 }}
                 className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
                   isDragging
@@ -319,7 +361,8 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1E21] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#334155]"
+                        disabled={isEnhancingPages || pages.length >= 6}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1E21] px-4 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-[#334155] disabled:opacity-45"
                       >
                         <FileImage className="h-4 w-4" />
                         画像・PDFを選択
@@ -327,7 +370,8 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsCameraOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8CA] bg-white px-4 py-2 text-xs font-bold text-[#1C1E21] shadow-2xs transition hover:border-[#1C1E21]"
+                        disabled={isEnhancingPages || pages.length >= 6}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8CA] bg-white px-4 py-2 text-xs font-bold text-[#1C1E21] shadow-2xs transition hover:border-[#1C1E21] disabled:opacity-45"
                       >
                         <Camera className="h-4 w-4" />
                         カメラ撮影
@@ -361,7 +405,8 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => setPages([])}
-                        className="text-[#B91C1C] hover:underline"
+                        disabled={isEnhancingPages}
+                        className="text-[#B91C1C] hover:underline disabled:opacity-45"
                       >
                         すべてクリア
                       </button>
@@ -382,6 +427,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                           <span className="truncate">P.{idx + 1}</span>
                           <button
                             type="button"
+                            disabled={isEnhancingPages}
                             onClick={(e) => {
                               e.stopPropagation();
                               setPages((prev) =>
@@ -390,7 +436,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
                                   .map((item, nIdx) => ({ ...item, pageIndex: nIdx })),
                               );
                             }}
-                            className="rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                            className="rounded p-0.5 text-[#5B677A] hover:bg-[#FEE2E2] hover:text-[#B91C1C] disabled:opacity-40"
                             aria-label={`ページ${idx + 1}を削除`}
                           >
                             <Trash2 className="h-3 w-3" />
@@ -425,6 +471,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             type="text"
             value={focusNote}
             onChange={(e) => setFocusNote(e.target.value)}
+            aria-label="要望メモ（任意）"
             placeholder="要望メモ（任意）"
             className="flex-1 rounded-xl border border-[#DFD8CA] bg-[#FAF8F4] px-3.5 py-2.5 text-xs text-[#1C1E21] placeholder:text-[#475569] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
           />
@@ -432,7 +479,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
           <button
             type="button"
             onClick={handleAnalyze}
-            disabled={isAnalyzing || isRenderingFiles}
+            disabled={isAnalyzing || isRenderingFiles || isEnhancingPages}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1C1E21] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#334155] disabled:opacity-50"
           >
             {isAnalyzing ? (
@@ -465,13 +512,15 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
               <span>{errorMsg}</span>
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
-              >
-                AI設定を開く
-              </button>
+              {!isValidationError && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="shrink-0 rounded-lg border border-current px-2 py-1 font-bold underline underline-offset-2"
+                >
+                  AI設定を開く
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -509,8 +558,10 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
 
       <CameraCaptureModal
         isOpen={isCameraOpen}
+        maxPages={Math.max(0, 6 - pages.length)}
         onImportPages={(captured) => {
           setErrorMsg(null);
+          setIsValidationError(false);
           setInputMode('file');
           setPages((prev) =>
             [...prev, ...captured].slice(0, 6).map((p, idx) => ({ ...p, pageIndex: idx })),

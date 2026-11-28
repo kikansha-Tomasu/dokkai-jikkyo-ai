@@ -26,6 +26,7 @@ import type {
   AppSettings,
   Box2D,
   ChatMessage,
+  CommentaryStep,
   ExamSession,
   InkMode,
   UserStudyNote,
@@ -90,6 +91,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
   const [isPausedMidStep, setIsPausedMidStep] = useState(false);
+  const [hasCompletedFinalStep, setHasCompletedFinalStep] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(settings.defaultPlaybackSpeed || 1);
   const [voiceEnabled, setVoiceEnabled] = useState(settings.autoVoiceNarration);
   const [visibleCategories, setVisibleCategories] = useState<Set<AnnotationCategory>>(
@@ -163,6 +165,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
         stepProgressRef.current = 1;
         audioPhaseRef.current = 'idle';
         setIsPausedMidStep(false);
+        setHasCompletedFinalStep(true);
         setIsPlaying(false);
       }
     }, 340);
@@ -244,6 +247,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
     setIsPlaying(false);
     setHasPlaybackStarted(false);
     setIsPausedMidStep(false);
+    setHasCompletedFinalStep(false);
     setVisibleCategories(new Set(ALL_CATEGORIES));
     setHighlightedAnnotationIds(new Set());
     setHasCustomBoxes(false);
@@ -272,24 +276,29 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
     };
   }, [clearScheduledTimers]);
 
+  const pausePlaybackPreservingProgress = useCallback(() => {
+    const paused = pauseActiveSpeech();
+    if (paused && paused.progress > 0 && paused.progress < 0.995) {
+      stepProgressRef.current = paused.progress;
+    }
+    voiceRunIdRef.current += 1;
+    clearScheduledTimers();
+    audioPhaseRef.current = 'idle';
+    setAudioTelemetry((prev) => ({
+      ...prev,
+      phase: 'idle',
+      offsetSec: paused ? paused.currentSec : prev.offsetSec,
+    }));
+    setIsPausedMidStep(stepProgressRef.current > 0.01 && stepProgressRef.current < 0.99);
+    setIsPlaying(false);
+  }, [clearScheduledTimers]);
+
   // Pause speech cleanly when switching to Result Mode or opening Chat tab (preserving mid-step progress!)
   useEffect(() => {
     if (viewMode === 'result' || dockTab === 'chat') {
-      const paused = pauseActiveSpeech();
-      if (paused && paused.progress > 0 && paused.progress < 0.99) {
-        stepProgressRef.current = paused.progress;
-      }
-      voiceRunIdRef.current += 1;
-      clearScheduledTimers();
-      audioPhaseRef.current = 'idle';
-      setAudioTelemetry((prev) => ({
-        ...prev,
-        phase: 'idle',
-        offsetSec: paused ? paused.currentSec : prev.offsetSec,
-      }));
-      setIsPlaying(false);
+      pausePlaybackPreservingProgress();
     }
-  }, [viewMode, dockTab, clearScheduledTimers]);
+  }, [viewMode, dockTab, pausePlaybackPreservingProgress]);
 
   // Pre-synthesize current & next step audio in background when Hugging Face TTS is active
   // so pressing "実況再生" or advancing steps starts natural audio with near-zero delay!
@@ -305,14 +314,39 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
     }
   }, [viewMode, currentStepIndex, steps, settings, health]);
 
+  const showEyeGazeRef = useRef(showEyeGaze);
+  showEyeGazeRef.current = showEyeGaze;
+
+  const scheduleSilentReviewTimer = useCallback(
+    (activeStep: CommentaryStep) => {
+      if (silentReviewTimerRef.current !== null) {
+        window.clearTimeout(silentReviewTimerRef.current);
+        silentReviewTimerRef.current = null;
+      }
+      const totalMs = Math.max(2000, Math.min(4800, activeStep.monologue.length * 34));
+      const remainingFrac = Math.max(
+        0.05,
+        1 - (stepProgressRef.current >= 0.995 ? 0 : Math.max(0, stepProgressRef.current)),
+      );
+      const delayMs = Math.round((totalMs * remainingFrac) / Math.max(0.5, playbackSpeedRef.current));
+      silentReviewTimerRef.current = window.setTimeout(() => {
+        silentReviewTimerRef.current = null;
+        stepProgressRef.current = 1;
+        scheduleAdvanceToNextStep();
+      }, delayMs);
+    },
+    [scheduleAdvanceToNextStep],
+  );
+
   // Drive step audio / review-step timer ONLY when playback state or step index changes
-  // (NEVER re-triggers on playbackSpeed or health updates!)
+  // (NEVER re-triggers on playbackSpeed, health, showEyeGaze, or annotation box drag!)
   useEffect(() => {
-    if (!isPlaying || viewMode !== 'process' || dockTab !== 'commentary' || steps.length === 0) {
+    const currentSteps = stepsRef.current;
+    if (!isPlaying || viewMode !== 'process' || dockTab !== 'commentary' || currentSteps.length === 0) {
       return;
     }
 
-    const activeStep = steps[currentStepIndex];
+    const activeStep = currentSteps[currentStepIndex];
     if (!activeStep) {
       setIsPlaying(false);
       return;
@@ -324,32 +358,39 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       // Resume from exact saved mid-step progress (0 on fresh step, e.g. 0.45 on resume!)
       const resumeAt = stepProgressRef.current >= 0.995 ? 0 : Math.max(0, stepProgressRef.current);
       startStepVoiceFrom(currentStepIndex, resumeAt);
-    } else if (!showEyeGaze || activeStep.annotations.length === 0) {
+    } else if (!showEyeGazeRef.current || activeStep.annotations.length === 0) {
       // Silent mode for review step (no eye targets) or when AI eye is hidden
-      const totalMs = Math.max(2000, Math.min(4800, activeStep.monologue.length * 34));
-      const remainingFrac = Math.max(0.05, 1 - (stepProgressRef.current >= 0.995 ? 0 : Math.max(0, stepProgressRef.current)));
-      const delayMs = Math.round((totalMs * remainingFrac) / Math.max(0.5, playbackSpeedRef.current));
-      silentReviewTimerRef.current = window.setTimeout(() => {
-        silentReviewTimerRef.current = null;
-        stepProgressRef.current = 1;
-        scheduleAdvanceToNextStep();
-      }, delayMs);
+      scheduleSilentReviewTimer(activeStep);
     }
 
     return () => {
       clearScheduledTimers();
     };
   }, [
+    session.id,
     isPlaying,
     viewMode,
     dockTab,
     currentStepIndex,
-    steps,
-    showEyeGaze,
     clearScheduledTimers,
     startStepVoiceFrom,
-    scheduleAdvanceToNextStep,
+    scheduleSilentReviewTimer,
   ]);
+
+  // Handle AI eye toggle during silent playback without interrupting voice narration
+  useEffect(() => {
+    if (!isPlaying || viewMode !== 'process' || dockTab !== 'commentary' || voiceEnabledRef.current) {
+      return;
+    }
+    const activeStep = stepsRef.current[currentStepIndex];
+    if (!activeStep) return;
+    if (!showEyeGaze || activeStep.annotations.length === 0) {
+      scheduleSilentReviewTimer(activeStep);
+    } else if (silentReviewTimerRef.current !== null) {
+      window.clearTimeout(silentReviewTimerRef.current);
+      silentReviewTimerRef.current = null;
+    }
+  }, [showEyeGaze, isPlaying, viewMode, dockTab, currentStepIndex, scheduleSilentReviewTimer]);
 
   // Live audio-locked sync clock read at 60fps by useEyeGazeTracker!
   const getExternalSyncClock = useCallback((): ExternalSyncClockState | null => {
@@ -411,20 +452,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
 
     if (isPlayingRef.current) {
       // PAUSE mid-step: save exact audio/eye progress and freeze right here!
-      const paused = pauseActiveSpeech();
-      if (paused && paused.progress > 0 && paused.progress < 0.995) {
-        stepProgressRef.current = paused.progress;
-      }
-      voiceRunIdRef.current += 1;
-      clearScheduledTimers();
-      audioPhaseRef.current = 'idle';
-      setAudioTelemetry((prev) => ({
-        ...prev,
-        phase: 'idle',
-        offsetSec: paused ? paused.currentSec : prev.offsetSec,
-      }));
-      setIsPausedMidStep(stepProgressRef.current > 0.01 && stepProgressRef.current < 0.99);
-      setIsPlaying(false);
+      pausePlaybackPreservingProgress();
       return;
     }
 
@@ -434,6 +462,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       stepProgressRef.current = 0;
       audioPhaseRef.current = 'idle';
       setIsPausedMidStep(false);
+      setHasCompletedFinalStep(false);
       setCurrentStepIndex(0);
       setIsPlaying(true);
       return;
@@ -441,8 +470,9 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
 
     // Otherwise resume seamlessly from exact mid-step `stepProgressRef.current`!
     setIsPausedMidStep(false);
+    setHasCompletedFinalStep(false);
     setIsPlaying(true);
-  }, [viewMode, currentStepIndex, steps.length, clearScheduledTimers]);
+  }, [viewMode, currentStepIndex, steps.length, pausePlaybackPreservingProgress]);
 
   const handleSpeedChange = useCallback((nextSpeed: number) => {
     setPlaybackSpeed(nextSpeed);
@@ -522,6 +552,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       audioPhaseRef.current = 'idle';
       setIsPlaying(false);
       setIsPausedMidStep(false);
+      setHasCompletedFinalStep(false);
       setHasPlaybackStarted(true);
       setCurrentStepIndex(Math.max(0, Math.min(steps.length - 1, idx)));
     },
@@ -531,11 +562,13 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
   // Keyboard shortcuts in Process Mode (Space = Play/Pause, Left/Right = Prev/Next)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
@@ -543,12 +576,15 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       if (viewMode !== 'process' || dockTab !== 'commentary') return;
       if (e.code === 'Space') {
+        if (target?.closest('button, a, [role="button"], [role="tab"]')) return;
         e.preventDefault();
         handleTogglePlay();
       } else if (e.key === 'ArrowRight') {
+        if (target?.closest('[role="tablist"], [data-testid="vertical-passage-scroller"]')) return;
         e.preventDefault();
         handleStepChange(currentStepIndex + 1);
       } else if (e.key === 'ArrowLeft') {
+        if (target?.closest('[role="tablist"], [data-testid="vertical-passage-scroller"]')) return;
         e.preventDefault();
         handleStepChange(currentStepIndex - 1);
       }
@@ -570,6 +606,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       setDockTab('commentary');
       setIsPlaying(false);
       setIsPausedMidStep(false);
+      setHasCompletedFinalStep(false);
       setHasPlaybackStarted(true);
       setCurrentStepIndex(idx);
     },
@@ -591,6 +628,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
       setViewMode('process');
       setIsPlaying(false);
       setIsPausedMidStep(false);
+      setHasCompletedFinalStep(false);
       setHasPlaybackStarted(true);
       setCurrentStepIndex(idx);
     },
@@ -613,13 +651,11 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
     (questionId: string) => {
       const foundIdx = steps.findIndex((s) => s.relatedQuestionId === questionId);
       if (foundIdx >= 0) {
-        setViewMode('process');
         setDockTab('commentary');
-        setIsPlaying(false);
-        setCurrentStepIndex(foundIdx);
+        handleJumpToStepNumber(steps[foundIdx].stepNumber);
       }
     },
-    [steps],
+    [steps, handleJumpToStepNumber],
   );
 
   const handleUpdateAnnotationBox = useCallback(
@@ -1085,23 +1121,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                const paused = pauseActiveSpeech();
-                if (paused && paused.progress > 0 && paused.progress < 0.995) {
-                  stepProgressRef.current = paused.progress;
-                  setIsPausedMidStep(true);
-                }
-                voiceRunIdRef.current += 1;
-                clearScheduledTimers();
-                audioPhaseRef.current = 'idle';
-                setAudioTelemetry((prev) => ({
-                  ...prev,
-                  phase: 'idle',
-                  offsetSec: paused ? paused.currentSec : prev.offsetSec,
-                }));
-                setIsPlaying(false);
-                setDockTab('chat');
-              }}
+              onClick={() => setDockTab('chat')}
               aria-pressed={dockTab === 'chat'}
               className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-shadow ${
                 dockTab === 'chat'
@@ -1140,10 +1160,10 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               isPlaying={isPlaying}
               hasPlaybackStarted={hasPlaybackStarted}
               isPausedMidStep={isPausedMidStep}
+              hasCompletedFinalStep={hasCompletedFinalStep}
               playbackSpeed={playbackSpeed}
               voiceEnabled={voiceEnabled}
               audioTelemetry={audioTelemetry}
-              inkMode={inkMode}
               onStepChange={handleStepChange}
               onTogglePlay={handleTogglePlay}
               onSpeedChange={handleSpeedChange}

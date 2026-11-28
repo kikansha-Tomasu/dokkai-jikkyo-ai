@@ -125,6 +125,7 @@ export const App: React.FC = () => {
       <main>
         {activeSession ? (
           <LiveStudio
+            key={activeSession.id}
             session={activeSession}
             settings={settings}
             health={health}
@@ -144,7 +145,7 @@ export const App: React.FC = () => {
             settings={settings}
             health={health}
             onSessionReady={handleOpenNewSession}
-            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenSettings={handleOpenSettings}
           />
         ) : activeTab === 'generate' ? (
           <GeneratorWorkspace
@@ -156,7 +157,7 @@ export const App: React.FC = () => {
               setDrillPreset(null);
               handleOpenNewSession(s);
             }}
-            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenSettings={handleOpenSettings}
           />
         ) : (
           <HistoryWorkspace

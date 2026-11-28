@@ -10,6 +10,12 @@ const MAX_HISTORY_ITEMS = 25;
 
 const VALID_HF_VOICES = new Set(['F1', 'F2', 'M1', 'M2']);
 const VALID_GEMINI_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Sadaltager']);
+const VALID_AI_PROVIDERS = new Set<AppSettings['aiProvider']>(['local', 'gemini']);
+const VALID_TTS_ENGINES = new Set<AppSettings['ttsEngine']>(['huggingface_tts', 'browser', 'gemini_tts']);
+const VALID_LIVE_MODELS = new Set<AppSettings['liveModel']>([
+  'gemini-3.8-live',
+  'gemini-3.8-live-extended-thinking',
+]);
 const VALID_SUBJECTS = new Set<Subject>(['modern_jp', 'classical_jp', 'kanbun', 'english']);
 
 /** localStorage writes can fail (quota, private mode); never let that discard in-memory state. */
@@ -76,12 +82,47 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    const merged: AppSettings = {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-    };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return DEFAULT_SETTINGS;
     let changed = false;
+    const merged: AppSettings = {
+      aiProvider: VALID_AI_PROVIDERS.has(parsed.aiProvider as AppSettings['aiProvider'])
+        ? (parsed.aiProvider as AppSettings['aiProvider'])
+        : DEFAULT_SETTINGS.aiProvider,
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : DEFAULT_SETTINGS.apiKey,
+      model:
+        typeof parsed.model === 'string' && parsed.model.trim()
+          ? (parsed.model as AppSettings['model'])
+          : DEFAULT_SETTINGS.model,
+      preferDemoMode:
+        typeof parsed.preferDemoMode === 'boolean'
+          ? parsed.preferDemoMode
+          : DEFAULT_SETTINGS.preferDemoMode,
+      autoVoiceNarration:
+        typeof parsed.autoVoiceNarration === 'boolean'
+          ? parsed.autoVoiceNarration
+          : DEFAULT_SETTINGS.autoVoiceNarration,
+      defaultPlaybackSpeed:
+        typeof parsed.defaultPlaybackSpeed === 'number' &&
+        Number.isFinite(parsed.defaultPlaybackSpeed) &&
+        parsed.defaultPlaybackSpeed > 0
+          ? parsed.defaultPlaybackSpeed
+          : DEFAULT_SETTINGS.defaultPlaybackSpeed,
+      ttsEngine: VALID_TTS_ENGINES.has(parsed.ttsEngine as AppSettings['ttsEngine'])
+        ? (parsed.ttsEngine as AppSettings['ttsEngine'])
+        : DEFAULT_SETTINGS.ttsEngine,
+      hfTtsVoice:
+        typeof parsed.hfTtsVoice === 'string'
+          ? (parsed.hfTtsVoice as AppSettings['hfTtsVoice'])
+          : DEFAULT_SETTINGS.hfTtsVoice,
+      geminiTtsVoice:
+        typeof parsed.geminiTtsVoice === 'string'
+          ? (parsed.geminiTtsVoice as AppSettings['geminiTtsVoice'])
+          : DEFAULT_SETTINGS.geminiTtsVoice,
+      liveModel: VALID_LIVE_MODELS.has(parsed.liveModel as AppSettings['liveModel'])
+        ? (parsed.liveModel as AppSettings['liveModel'])
+        : DEFAULT_SETTINGS.liveModel,
+    };
     // Normalize legacy voice IDs seamlessly (old F3 = amitaro_normal -> new F1; old Sulafat -> Zephyr)
     if (!VALID_HF_VOICES.has(merged.hfTtsVoice)) {
       merged.hfTtsVoice = 'F1';
@@ -145,6 +186,8 @@ export function loadSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings): void {
   trySetItem(SETTINGS_KEY, JSON.stringify(settings));
+  trySetItem(HF_TTS_MIGRATION_KEY, '1');
+  trySetItem(LOCAL_AI_MIGRATION_KEY, '1');
   trySetItem(AUTO_VOICE_MIGRATION_KEY, '1');
 }
 

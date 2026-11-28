@@ -20,12 +20,17 @@ type Bucket = { windowStart: number; windowMs: number; count: number };
  * Small in-memory fixed-window limiter. Suitable for a single local/private
  * process; public multi-instance deployments still need an edge limiter.
  */
+const DEFAULT_MAX_ENTRIES = 10_000;
+const PRUNE_INTERVAL_MS = 10_000;
+
 export class RateLimiter {
   private readonly hits = new Map<string, Bucket>();
+  private lastPrunedAt = 0;
 
   constructor(
     private readonly rules: Readonly<Record<string, RateLimitRule>>,
     private readonly now: () => number = Date.now,
+    private readonly maxEntries: number = DEFAULT_MAX_ENTRIES,
   ) {}
 
   check(route: string, key: string): RateLimitResult {
@@ -33,7 +38,11 @@ export class RateLimiter {
     if (!rule) return UNLIMITED;
 
     const current = this.now();
-    this.prune(current);
+    const pruneInterval = Math.min(PRUNE_INTERVAL_MS, rule.windowMs);
+    if (current - this.lastPrunedAt >= pruneInterval || this.hits.size >= this.maxEntries) {
+      this.prune(current);
+      this.lastPrunedAt = current;
+    }
 
     const bucketKey = `${route}:${key}`;
     const windowStart = Math.floor(current / rule.windowMs) * rule.windowMs;
@@ -45,6 +54,12 @@ export class RateLimiter {
 
     const allowed = bucket.count < rule.limit;
     if (allowed) bucket.count += 1;
+    // Refresh insertion order for oldest-entry eviction when capped
+    if (existing) this.hits.delete(bucketKey);
+    if (this.hits.size >= this.maxEntries) {
+      const oldestKey = this.hits.keys().next().value;
+      if (oldestKey !== undefined) this.hits.delete(oldestKey);
+    }
     this.hits.set(bucketKey, bucket);
 
     return {

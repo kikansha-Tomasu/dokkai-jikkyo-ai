@@ -576,7 +576,7 @@ function buildStepsAndMapFromStructuredExam(params: {
 
   // Solving steps: connect relevant passage block (preferring matching underline block, never 注!) to each question
   const lastMainBlock = activeBlocks[activeBlocks.length - 1] ?? blocks[0];
-  const lastMainClaim = pickClaimSentence(lastMainBlock.text, subject, false);
+  const lastMainClaim = lastMainBlock ? pickClaimSentence(lastMainBlock.text, subject, false) : '';
 
   questions.forEach((q) => {
     const solveAnns: Annotation[] = [];
@@ -600,7 +600,7 @@ function buildStepsAndMapFromStructuredExam(params: {
       }
     }
 
-    if (evQuote && qQuote) {
+    if (evBlock && evQuote && qQuote) {
       solveAnns.push({
         id: `loc_ann_${annSeq++}`,
         kind: 'arrow',

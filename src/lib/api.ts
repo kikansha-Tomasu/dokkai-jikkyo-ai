@@ -69,6 +69,9 @@ export function formatApiError(err: unknown): string {
   if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) {
     return 'サーバーに接続できません。ネットワークとAPIサーバーの起動状態を確認してください。';
   }
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return 'サーバーからの応答がタイムアウトしました。時間をおいて再試行してください。';
+  }
   if (err instanceof SyntaxError) {
     return 'サーバーから不正な応答を受信しました。時間をおいて再試行してください。';
   }
@@ -121,7 +124,10 @@ export async function checkServerHealth(): Promise<ServerHealth> {
     };
   }
   try {
-    const res = await apiFetch('/api/health');
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(5_000)
+      : undefined;
+    const res = await apiFetch('/api/health', signal ? { signal } : undefined);
     if (!res.ok) throw new Error('health check failed');
     return { ...(await res.json() as ServerHealth), checked: true };
   } catch {
@@ -158,11 +164,11 @@ export function shouldUseServerAi(settings: AppSettings, health: ServerHealth): 
   return health.ok !== false;
 }
 
-function buildHeaders(settings: AppSettings): HeadersInit {
+function buildHeaders(settings: AppSettings, forceGeminiKey = false): HeadersInit {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (settings.aiProvider === 'gemini' && settings.apiKey.trim()) {
+  if ((forceGeminiKey || settings.aiProvider === 'gemini') && settings.apiKey.trim()) {
     headers['x-gemini-api-key'] = settings.apiKey.trim();
   }
   return headers;
@@ -470,7 +476,7 @@ export async function fetchGeminiTtsAudio(params: {
 }): Promise<{ audioBase64: string; mimeType: string }> {
   const res = await apiFetch('/api/tts', {
     method: 'POST',
-    headers: buildHeaders(params.settings),
+    headers: buildHeaders(params.settings, true),
     body: JSON.stringify({
       text: params.text,
       voice: params.voice ?? params.settings.geminiTtsVoice,
@@ -500,7 +506,7 @@ export async function requestLiveEphemeralToken(params: {
 }> {
   const res = await apiFetch('/api/live-token', {
     method: 'POST',
-    headers: buildHeaders(params.settings),
+    headers: buildHeaders(params.settings, true),
     body: JSON.stringify({
       liveModel: params.settings.liveModel,
     }),

@@ -186,10 +186,20 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
     // SVG is `absolute inset-0` inside `stageRef` -> its origin is the padding-box (inside borders)!
     const originX = containerRect.left + container.clientLeft;
     const originY = containerRect.top + container.clientTop;
-    setStageSize({
-      width: container.clientWidth,
-      height: container.clientHeight,
-    });
+    setStageSize((prev) =>
+      prev.width === container.clientWidth && prev.height === container.clientHeight
+        ? prev
+        : { width: container.clientWidth, height: container.clientHeight },
+    );
+
+    const sameRect = (a: Rect | null, b: Rect | null): boolean =>
+      a === b ||
+      (a !== null &&
+        b !== null &&
+        Math.abs(a.x - b.x) < 0.5 &&
+        Math.abs(a.y - b.y) < 0.5 &&
+        Math.abs(a.width - b.width) < 0.5 &&
+        Math.abs(a.height - b.height) < 0.5);
 
     // Compute exact inner viewport clip rect (excluding borders & scrollbars) for the scrollable
     // vertical passage container so sliding text clips razor-cleanly with zero spillover!
@@ -202,21 +212,22 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
         width: vEl.clientWidth,
         height: vEl.clientHeight,
       };
-      setPassageClipRect(clipR);
-      setPassageBounds(clipR);
+      setPassageClipRect((prev) => (sameRect(prev, clipR) ? prev : clipR));
+      setPassageBounds((prev) => (sameRect(prev, clipR) ? prev : clipR));
     } else {
-      setPassageClipRect(null);
+      setPassageClipRect((prev) => (prev === null ? prev : null));
       const pSec = passageSectionRef.current;
       if (pSec) {
         const pRect = pSec.getBoundingClientRect();
-        setPassageBounds({
+        const nextBounds: Rect = {
           x: pRect.left - originX,
           y: pRect.top - originY,
           width: pRect.width,
           height: pRect.height,
-        });
+        };
+        setPassageBounds((prev) => (sameRect(prev, nextBounds) ? prev : nextBounds));
       } else {
-        setPassageBounds(null);
+        setPassageBounds((prev) => (prev === null ? prev : null));
       }
     }
 
@@ -383,7 +394,10 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
     const firstAnn = step?.annotations[0];
     if (!firstAnn || !stageRef.current) return;
     const targetId = `${firstAnn.id}__from`;
-    const el = stageRef.current.querySelector<HTMLElement>(`[data-anchor-ids*="${targetId}"]`);
+    const candidates = stageRef.current.querySelectorAll<HTMLElement>('[data-anchor-ids]');
+    const el = Array.from(candidates).find((node) =>
+      node.dataset.anchorIds?.split(',').includes(targetId),
+    );
     if (el) {
       const rect = el.getBoundingClientRect();
       const targetDir = el.dataset.dir === 'vertical' ? 'vertical' : 'horizontal';
@@ -960,10 +974,15 @@ function renderKanbunBlock(
     if (pos >= 0) cursor = end;
 
     const matchedIds: string[] = [];
+    let hasUserMark = false;
     for (const span of resolved) {
       if (span.isPreUnderline) continue;
       if (span.start < end && span.end > start) {
-        matchedIds.push(span.id);
+        if (span.id.startsWith('user_mark_')) {
+          hasUserMark = true;
+        } else {
+          matchedIds.push(span.id);
+        }
       }
     }
 
@@ -976,7 +995,7 @@ function renderKanbunBlock(
         key={idx}
         data-anchor-ids={matchedIds.length > 0 ? matchedIds.join(',') : undefined}
         data-dir={dir}
-        className={`kanbun-char-cell ${tok.underlineLabel ? preUlClass : ''}`}
+        className={`kanbun-char-cell ${tok.underlineLabel ? preUlClass : ''} ${hasUserMark ? 'bg-[#FEF3C7]/85 rounded-xs' : ''}`}
       >
         {showLabelBadge && (
           <span

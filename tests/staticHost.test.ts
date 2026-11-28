@@ -130,7 +130,10 @@ describe('GitHub Pages static-host behavior', () => {
 
     const health = await checkServerHealth();
     expect(health.ok).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledWith('https://api.example.test/api/health', undefined);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.example.test/api/health',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('forces browser demo settings even when localStorage has stale server settings', async () => {

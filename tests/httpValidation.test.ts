@@ -171,5 +171,12 @@ describe('request body validation', () => {
       parseUserAnswers(JSON.parse('{"__proto__":{"polluted":"yes"}}')),
     ).toThrow(HttpError);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(() => parseExamQuestions([{ ...question, choiceBreakdowns: 'invalid' }])).toThrow(HttpError);
+    expect(() => parseExamQuestions([{ ...question, choiceBreakdowns: [null] }])).toThrow(HttpError);
+    expect(() =>
+      parsePageImages([
+        { pageIndex: 0, width: 100, height: 100, dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+      ]),
+    ).toThrow(HttpError);
   });
 });

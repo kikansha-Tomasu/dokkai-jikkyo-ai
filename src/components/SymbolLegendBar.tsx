@@ -125,8 +125,7 @@ function getLegendEntries(subject: Subject): LegendEntry[] {
       icon: (s) => (
         <>
           <path d="M 2.5 5.8 L 8.5 11.8 M 8.5 5.8 L 2.5 11.8" fill="none" stroke={s} strokeWidth="2.1" strokeLinecap="round" />
-          <circle cx="16" cy="9" r="4.8" fill="none" stroke={s} strokeWidth="1.9" />
-          <circle cx="16" cy="9" r="2.1" fill="none" stroke={s} strokeWidth="1.7" />
+          <circle cx="16" cy="9" r="4.8" fill="none" stroke={s} strokeWidth="2.0" />
         </>
       ),
     },
@@ -143,6 +142,7 @@ export const SymbolLegendBar: React.FC<SymbolLegendBarProps> = ({ subject, inkMo
 
   return (
     <div
+      role="region"
       data-testid="symbol-legend-bar"
       aria-label="読解記号の凡例"
       className="rounded-xl border border-[#DFD8CA] bg-white/95 px-3 py-2 shadow-2xs"

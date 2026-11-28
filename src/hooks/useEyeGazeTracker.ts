@@ -222,10 +222,8 @@ export function useEyeGazeTracker({
 
     if (!enabled || !primaryTimeline || primaryTimeline.spans.length === 0) {
       setResult({ primary: null, comparisonFast: null, annotationProgress: null, stepKey });
-      if (isPlaying && !completedNotifiedRef.current) {
-        completedNotifiedRef.current = true;
-        onStepGazeComplete?.();
-      }
+      // Do NOT fire onStepGazeComplete() here when eye-gaze is disabled or the step has
+      // 0 targets — LiveStudio's silentReviewTimerRef owns silent advancement in those cases.
       return;
     }
 
@@ -298,8 +296,23 @@ export function useEyeGazeTracker({
         stepKey,
       });
       if (!completedNotifiedRef.current) {
-        completedNotifiedRef.current = true;
-        onStepGazeComplete?.();
+        const sync = getExternalSyncClockRef.current?.() ?? null;
+        if (sync) {
+          // Audio-locked mode: LiveStudio advances when audio ends
+          completedNotifiedRef.current = true;
+          return;
+        }
+        const dwellMs = Math.max(
+          1500,
+          Math.round(totalMs / Math.max(0.5, playbackSpeedRef.current)),
+        );
+        const timerId = window.setTimeout(() => {
+          if (!completedNotifiedRef.current) {
+            completedNotifiedRef.current = true;
+            onStepGazeComplete?.();
+          }
+        }, dwellMs);
+        return () => window.clearTimeout(timerId);
       }
       return;
     }

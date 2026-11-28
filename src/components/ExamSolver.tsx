@@ -91,6 +91,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
   );
 
   const toggleEliminate = (questionId: string, choiceId: string) => {
+    const isAdding = !(eliminated[questionId] ?? []).includes(choiceId);
     setEliminated((prev) => {
       const cur = prev[questionId] ?? [];
       const next = cur.includes(choiceId)
@@ -98,6 +99,32 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
         : [...cur, choiceId];
       return { ...prev, [questionId]: next };
     });
+    if (isAdding) {
+      setAnswers((prevAns) =>
+        prevAns[questionId] === choiceId ? { ...prevAns, [questionId]: '' } : prevAns,
+      );
+    }
+  };
+
+  const handleSelectChoice = (questionId: string, choiceId: string) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: choiceId }));
+    setEliminated((prev) => {
+      const cur = prev[questionId];
+      if (!cur || !cur.includes(choiceId)) return prev;
+      return { ...prev, [questionId]: cur.filter((id) => id !== choiceId) };
+    });
+  };
+
+  const handleBackClick = () => {
+    if (answeredCount > 0 || scratchMarks.length > 0) {
+      if (
+        typeof window !== 'undefined' &&
+        !window.confirm('入力中の解答や本文マークが破棄されます。作問設定に戻りますか？')
+      ) {
+        return;
+      }
+    }
+    onBack();
   };
 
   const handleMarkSelection = (style: UserScratchMarkStyle) => {
@@ -155,7 +182,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBackClick}
             disabled={isSubmitting}
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#E5DFD3] bg-[#FAF8F4] px-3 py-1.5 text-xs font-semibold text-[#334155] hover:bg-[#EFEAE0]"
           >
@@ -267,29 +294,43 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                     )}
                     <p className={`${passageFontClass} indent-4 text-[#1C1E21]`}>
                       {draft.subject === 'kanbun' && block.kanbunTokens && block.kanbunTokens.length > 0
-                        ? block.kanbunTokens.map((tok, i, arr) => {
-                            const showLabelBadge =
-                              tok.underlineLabel && tok.underlineLabel !== arr[i - 1]?.underlineLabel;
-                            return (
-                              <span
-                                key={i}
-                                className={`kanbun-char-cell ${tok.underlineLabel ? 'pre-underline-vertical' : ''}`}
-                              >
-                                {showLabelBadge && (
-                                  <span
-                                    style={{ writingMode: 'horizontal-tb' }}
-                                    className="pointer-events-none absolute -right-4 -top-1 rounded bg-[#334155] px-1 font-sans text-[9px] font-bold leading-tight text-white"
-                                  >
-                                    {tok.underlineLabel}
-                                  </span>
-                                )}
-                                <span>{tok.kanji}</span>
-                                {tok.furigana && <span className="kanbun-furigana">{tok.furigana}</span>}
-                                {tok.okurigana && <span className="kanbun-okurigana">{tok.okurigana}</span>}
-                                {tok.kaeriten && <span className="kanbun-kaeriten">{tok.kaeriten}</span>}
-                              </span>
-                            );
-                          })
+                        ? (() => {
+                            const blockMarks = scratchMarks.filter((m) => m.blockId === block.id);
+                            let cursor = 0;
+                            return block.kanbunTokens.map((tok, i, arr) => {
+                              const pos = block.text.indexOf(tok.kanji, cursor);
+                              const start = pos >= 0 ? pos : cursor;
+                              const end = start + tok.kanji.length;
+                              if (pos >= 0) cursor = end;
+                              const matchedMark = blockMarks.find((m) => {
+                                const mIdx = block.text.indexOf(m.quote);
+                                return mIdx >= 0 && mIdx < end && mIdx + m.quote.length > start;
+                              });
+                              const showLabelBadge =
+                                tok.underlineLabel && tok.underlineLabel !== arr[i - 1]?.underlineLabel;
+                              return (
+                                <span
+                                  key={i}
+                                  className={`kanbun-char-cell ${tok.underlineLabel ? 'pre-underline-vertical' : ''} ${
+                                    matchedMark ? 'rounded-xs bg-[#FEF3C7]/85' : ''
+                                  }`}
+                                >
+                                  {showLabelBadge && (
+                                    <span
+                                      style={{ writingMode: 'horizontal-tb' }}
+                                      className="pointer-events-none select-none absolute -right-4 -top-1 rounded bg-[#334155] px-1 font-sans text-[9px] font-bold leading-tight text-white"
+                                    >
+                                      {tok.underlineLabel}
+                                    </span>
+                                  )}
+                                  <span>{tok.kanji}</span>
+                                  {tok.furigana && <span className="kanbun-furigana select-none">{tok.furigana}</span>}
+                                  {tok.okurigana && <span className="kanbun-okurigana select-none">{tok.okurigana}</span>}
+                                  {tok.kaeriten && <span className="kanbun-kaeriten select-none">{tok.kaeriten}</span>}
+                                </span>
+                              );
+                            });
+                          })()
                         : renderSolveBlockText(block, scratchMarks, 'vertical')}
                     </p>
                   </div>
@@ -369,9 +410,7 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                                   type="radio"
                                   name={`answer_${q.id}`}
                                   checked={isSelected}
-                                  onChange={() =>
-                                    setAnswers((prev) => ({ ...prev, [q.id]: c.id }))
-                                  }
+                                  onChange={() => handleSelectChoice(q.id, c.id)}
                                   className="mt-0.5 accent-[#1D4ED8]"
                                 />
                                 <span

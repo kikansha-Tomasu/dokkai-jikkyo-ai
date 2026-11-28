@@ -22,6 +22,7 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
   onGoGenerate,
 }) => {
   const [filter, setFilter] = useState<Subject | 'all'>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const filtered = useMemo(
     () => (filter === 'all' ? sessions : sessions.filter((s) => s.subject === filter)),
@@ -42,6 +43,7 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
               key={id}
               type="button"
               onClick={() => setFilter(id)}
+              aria-pressed={filter === id}
               className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
                 filter === id
                   ? 'border-[#1C1E21] bg-[#1C1E21] text-white'
@@ -58,9 +60,20 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
         <div className="rounded-3xl border border-[#DFD8CA] bg-white px-6 py-12 text-center shadow-xs">
           <FolderOpen className="mx-auto h-9 w-9 text-[#94A3B8]" />
           <p className="mt-2.5 text-sm font-bold text-[#1C1E21]">
-            履歴がありません
+            {sessions.length > 0 && filter !== 'all'
+              ? `${SUBJECT_META[filter].name}の履歴はまだありません`
+              : '履歴がありません'}
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-3">
+            {sessions.length > 0 && filter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                className="rounded-xl border border-[#1C1E21] bg-white px-4 py-2 text-xs font-bold text-[#1C1E21] hover:bg-[#FAF8F4]"
+              >
+                すべて表示
+              </button>
+            )}
             <button
               type="button"
               onClick={onGoUpload}
@@ -130,14 +143,36 @@ export const HistoryWorkspace: React.FC<HistoryWorkspaceProps> = ({
                     <Play className="h-3 w-3" />
                     実況を開く
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSession(s.id)}
-                    className="rounded-lg p-1.5 text-[#94A3B8] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
-                    aria-label={`${s.title} を履歴から削除`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {confirmDeleteId === s.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          onDeleteSession(s.id);
+                        }}
+                        className="rounded-lg bg-[#B91C1C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#991B1B]"
+                      >
+                        削除する
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg border border-[#E5DFD3] bg-white px-2 py-1 text-[11px] font-semibold text-[#525866] hover:bg-[#FAF8F4]"
+                      >
+                        戻す
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(s.id)}
+                      className="rounded-lg p-1.5 text-[#94A3B8] hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
+                      aria-label={`${s.title} を履歴から削除`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             );

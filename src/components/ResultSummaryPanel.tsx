@@ -261,8 +261,8 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
                 className="rounded-xl border border-[#EAE3D5] bg-[#FDFBF7] p-3.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#1C1E21] px-2 py-0.5 font-bold text-white">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="shrink-0 rounded bg-[#1C1E21] px-2 py-0.5 font-bold text-white">
                       {q.numberLabel}
                     </span>
                     <span className="font-bold text-[#B91C1C]">
@@ -344,16 +344,24 @@ export const ResultSummaryPanel: React.FC<ResultSummaryPanelProps> = ({
 
                 {/* Action buttons to inspect evidence or jump to Process Mode */}
                 <div className="mt-2.5 flex flex-wrap gap-2">
-                  {linkedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onHighlightEvidence(linkedIds)}
-                      aria-label={`${q.numberLabel} の本文の根拠マークを強調`}
-                      className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
-                    >
-                      本文の根拠マークを強調
-                    </button>
-                  )}
+                  {linkedIds.length > 0 && (() => {
+                    const isHighlighted = linkedIds.every((id) => highlightedAnnotationIds.has(id));
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => onHighlightEvidence(isHighlighted ? [] : linkedIds)}
+                        aria-pressed={isHighlighted}
+                        aria-label={`${q.numberLabel} の本文の根拠マークを強調`}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          isHighlighted
+                            ? 'border-[#991B1B] bg-[#991B1B] text-white'
+                            : 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
+                        }`}
+                      >
+                        {isHighlighted ? '根拠マーク強調中' : '本文の根拠マークを強調'}
+                      </button>
+                    );
+                  })()}
                   {hasRelatedStep && (
                     <button
                       type="button"

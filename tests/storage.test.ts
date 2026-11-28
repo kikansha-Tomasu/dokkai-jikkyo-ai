@@ -288,4 +288,31 @@ describe('storage (localStorage persistence)', () => {
       localStorage.setItem = originalSetItem;
     }
   });
+
+  it('preserves a brand-new user choice of Gemini provider and browser TTS across reload', () => {
+    // First load on fresh storage (no migration keys yet)
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      aiProvider: 'gemini',
+      apiKey: 'AIzaSyTestKey1234567890',
+      ttsEngine: 'browser',
+    });
+    const reloaded = loadSettings();
+    expect(reloaded.aiProvider).toBe('gemini');
+    expect(reloaded.ttsEngine).toBe('browser');
+    expect(reloaded.apiKey).toBe('AIzaSyTestKey1234567890');
+  });
+
+  it('sanitizes corrupt non-string fields in stored settings without crashing', () => {
+    localStorage.setItem(
+      'dokkai_jikkyo_settings_v1',
+      JSON.stringify({ apiKey: null, model: 123, aiProvider: 'bogus', defaultPlaybackSpeed: -1 }),
+    );
+    const loaded = loadSettings();
+    expect(loaded.apiKey).toBe('');
+    expect(loaded.model).toBe(DEFAULT_SETTINGS.model);
+    expect(loaded.aiProvider).toBe('local');
+    expect(loaded.defaultPlaybackSpeed).toBe(DEFAULT_SETTINGS.defaultPlaybackSpeed);
+  });
 });

@@ -366,14 +366,19 @@ function extractApiKey(req: express.Request): string {
 
 function redactSecrets(text: string, req: express.Request): string {
   const secrets = [
-    req.header('x-gemini-api-key'),
-    process.env.GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
+    req.header('x-gemini-api-key')?.trim(),
+    process.env.GEMINI_API_KEY?.trim(),
+    process.env.GOOGLE_API_KEY?.trim(),
   ].filter((value): value is string => Boolean(value && value.length >= 8));
   let redacted = text;
   for (const secret of secrets) {
     redacted = redacted.split(secret).join('[REDACTED]');
+    const encoded = encodeURIComponent(secret);
+    if (encoded !== secret) {
+      redacted = redacted.split(encoded).join('[REDACTED]');
+    }
   }
+  redacted = redacted.replace(/AIza[0-9A-Za-z_-]{30,}/g, '[REDACTED]');
   return redacted.length > 2000 ? `${redacted.slice(0, 2000)}…` : redacted;
 }
 
@@ -809,6 +814,7 @@ if (!isTestEnv(process.env.NODE_ENV) && process.env.API_NO_LISTEN !== '1') {
       else console.log('[読解実況AI API] HTTP server closed.');
       void finish();
     });
+    server.closeIdleConnections?.();
   }
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

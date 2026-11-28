@@ -611,13 +611,22 @@ async function getVoiceEmbeddings(supertonicVoice: string): Promise<Float32Array
     // Download once from Hugging Face Hub and cache locally
   }
 
-  const res = await fetch(`${HF_VOICES_BASE_URL}/${supertonicVoice}.bin`);
+  const res = await fetch(`${HF_VOICES_BASE_URL}/${supertonicVoice}.bin`, {
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!res.ok) {
     throw new Error(`Hugging Face ボイス埋め込み(${supertonicVoice})の取得に失敗しました (${res.status})`);
   }
   const arrayBuf = await res.arrayBuffer();
   await fs.mkdir(VOICE_CACHE_DIR, { recursive: true });
-  await fs.writeFile(localPath, Buffer.from(arrayBuf));
+  const tmpVoicePath = `${localPath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fs.writeFile(tmpVoicePath, Buffer.from(arrayBuf));
+    await fs.rename(tmpVoicePath, localPath);
+  } catch (err) {
+    await fs.unlink(tmpVoicePath).catch(() => undefined);
+    throw err;
+  }
 
   const floats = new Float32Array(arrayBuf);
   voiceBufferCache.set(supertonicVoice, floats);
@@ -653,6 +662,16 @@ function buildDiskCachePath(cacheKey: string): string {
   return path.join(WAV_DISK_CACHE_DIR, `${hash}.wav`);
 }
 
+function setWavMemoryCache(cacheKey: string, value: Omit<HfTtsResult, 'cached'>): void {
+  if (wavResultCache.has(cacheKey)) {
+    wavResultCache.delete(cacheKey);
+  } else if (wavResultCache.size >= MAX_WAV_CACHE) {
+    const oldest = wavResultCache.keys().next().value;
+    if (oldest) wavResultCache.delete(oldest);
+  }
+  wavResultCache.set(cacheKey, value);
+}
+
 async function readWavFromDiskCache(
   cacheKey: string,
   voice: HfTtsVoice,
@@ -662,6 +681,8 @@ async function readWavFromDiskCache(
   try {
     const buf = await fs.readFile(filePath);
     if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF') return null;
+    const declaredDataBytes = buf.readUInt32LE(40);
+    if (buf.length < 44 + declaredDataBytes) return null;
     const sampleRate = buf.readUInt32LE(24) || 44100;
     const dataBytes = Math.max(0, buf.length - 44);
     const durationSec = dataBytes / 2 / sampleRate;
@@ -715,12 +736,18 @@ async function pruneWavDiskCache(newFilePath: string, newSize: number): Promise<
 
 /** Exported for cache-boundary tests; synthesis code calls it internally. */
 export async function writeWavToDiskCache(cacheKey: string, wavBuffer: Buffer): Promise<void> {
+  let tmpPath: string | null = null;
   try {
     await fs.mkdir(WAV_DISK_CACHE_DIR, { recursive: true });
     const filePath = buildDiskCachePath(cacheKey);
     await pruneWavDiskCache(filePath, wavBuffer.length);
-    await fs.writeFile(filePath, wavBuffer);
+    tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    await fs.writeFile(tmpPath, wavBuffer);
+    await fs.rename(tmpPath, filePath);
   } catch {
+    if (tmpPath) {
+      await fs.unlink(tmpPath).catch(() => undefined);
+    }
     // Non-fatal disk cache write failure
   }
 }
@@ -806,7 +833,7 @@ export async function synthesizeHuggingFaceSpeech(params: {
 
   const diskCached = await readWavFromDiskCache(cacheKey, voice, activeModel);
   if (diskCached) {
-    wavResultCache.set(cacheKey, diskCached);
+    setWavMemoryCache(cacheKey, diskCached);
     return { ...diskCached, cached: true };
   }
 
@@ -823,7 +850,7 @@ export async function synthesizeHuggingFaceSpeech(params: {
 
       const diskHit = await readWavFromDiskCache(cacheKey, voice, activeModel);
       if (diskHit) {
-        wavResultCache.set(cacheKey, diskHit);
+        setWavMemoryCache(cacheKey, diskHit);
         return { ...diskHit, cached: true };
       }
 
@@ -945,11 +972,7 @@ export async function synthesizeHuggingFaceSpeech(params: {
         chunkCount: synthesized.length,
       };
 
-      if (wavResultCache.size >= MAX_WAV_CACHE) {
-        const oldest = wavResultCache.keys().next().value;
-        if (oldest) wavResultCache.delete(oldest);
-      }
-      wavResultCache.set(cacheKey, entry);
+      setWavMemoryCache(cacheKey, entry);
       await writeWavToDiskCache(cacheKey, buffer);
 
       return { ...entry, cached: false };

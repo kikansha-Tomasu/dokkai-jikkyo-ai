@@ -247,6 +247,23 @@ export function parseExamQuestions(value: unknown): ExamQuestion[] {
         };
       });
     }
+    if (q.choiceBreakdowns !== undefined) {
+      parsed.choiceBreakdowns = parseArray(q.choiceBreakdowns, `${field}.choiceBreakdowns`, 20).map(
+        (breakdown, breakdownIndex) => {
+          const bdField = `${field}.choiceBreakdowns[${breakdownIndex}]`;
+          if (!breakdown || typeof breakdown !== 'object' || Array.isArray(breakdown)) {
+            throw new HttpError(400, `${bdField} が不正です。`);
+          }
+          const b = breakdown as Record<string, unknown>;
+          const verdict = b.verdict === 'correct' ? 'correct' : 'wrong';
+          return {
+            choiceId: requiredString(b.choiceId, `${bdField}.choiceId`, 200, false),
+            verdict,
+            reason: requiredString(b.reason, `${bdField}.reason`, 10_000),
+          };
+        },
+      );
+    }
     if (q.scoringRubric !== undefined) {
       parsed.scoringRubric = parseArray(q.scoringRubric, `${field}.scoringRubric`, 50).map(
         (rubric, rubricIndex) => {
@@ -307,7 +324,7 @@ export function parsePageImages(value: unknown): PageImageData[] | undefined {
     if (
       typeof dataUrl !== 'string' ||
       dataUrl.length > MAX_IMAGE_DATA_URL_CHARS ||
-      !/^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+$/.test(dataUrl)
+      !/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$/i.test(dataUrl)
     ) {
       throw new HttpError(400, `pageImages[${index}].dataUrl が不正です。`);
     }
@@ -328,15 +345,25 @@ export function parsePageImages(value: unknown): PageImageData[] | undefined {
     ) {
       throw new HttpError(400, `pageImages[${index}] のサイズが不正です。`);
     }
-    return page as unknown as PageImageData;
+    return {
+      pageIndex: Math.floor(page.pageIndex),
+      dataUrl,
+      width: page.width,
+      height: page.height,
+    };
   });
 }
+
+const MAX_AUDIO_BASE64_CHARS = Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4;
 
 export function parseAudioBase64(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new HttpError(400, '音声データが空です。');
   }
   const compact = value.replace(/\s/g, '');
+  if (compact.length > MAX_AUDIO_BASE64_CHARS) {
+    throw new HttpError(400, '音声データが大きすぎます（最大10MB）。');
+  }
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
     throw new HttpError(400, '音声データの形式が不正です。');
   }

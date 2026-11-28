@@ -113,19 +113,25 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
     return map;
   }, [blocks, questions]);
 
-  // Auto-switch page in Process Mode to match the active step's annotations
-  useEffect(() => {
-    if (viewMode !== 'process') return;
+  // Target page for the active step in Process Mode (used both for auto-switch and gating eye-gaze)
+  const stepTargetPage = useMemo<number | null>(() => {
+    if (viewMode !== 'process') return null;
     const step = steps[currentStepIndex];
-    if (!step) return;
+    if (!step) return null;
     const firstWithPage = step.annotations.find(
       (a) => typeof a.target.pageIndex === 'number' && a.target.box_2d,
     );
     if (firstWithPage && typeof firstWithPage.target.pageIndex === 'number') {
-      const targetPage = Math.max(0, Math.min(pages.length - 1, firstWithPage.target.pageIndex));
-      setActivePageIndex(targetPage);
+      return Math.max(0, Math.min(pages.length - 1, firstWithPage.target.pageIndex));
     }
+    return null;
   }, [viewMode, currentStepIndex, steps, pages.length]);
+
+  // Auto-switch page in Process Mode ONLY when the active step changes (never snapping back manual page turns!)
+  useEffect(() => {
+    if (viewMode !== 'process' || stepTargetPage === null) return;
+    setActivePageIndex(stepTargetPage);
+  }, [viewMode, currentStepIndex, stepTargetPage]);
 
   const measureImage = useCallback(() => {
     const img = imgRef.current;
@@ -348,7 +354,10 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
   const eyeStepKey = `img_${safePageIndex}_${currentStepIndex}_${steps[currentStepIndex]?.id ?? ''}`;
 
   const eyeTrack = useEyeGazeTracker({
-    enabled: showEyeGaze && viewMode === 'process',
+    enabled:
+      showEyeGaze &&
+      viewMode === 'process' &&
+      (stepTargetPage === null || stepTargetPage === safePageIndex),
     isPlaying,
     hasPlaybackStarted,
     playbackSpeed,
@@ -380,11 +389,14 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
     stepKey: eyeStepKey,
   });
 
+  const activeGazeTargetsRef = useRef(activeGazeTargets);
+  activeGazeTargetsRef.current = activeGazeTargets;
+
   // When manually stepping while paused (or with eye-gaze OFF), still bring off-screen targets into view
   useEffect(() => {
     if (viewMode !== 'process' || !hasPlaybackStarted) return;
     if (showEyeGaze && isPlaying) return;
-    const firstActive = activeGazeTargets[0];
+    const firstActive = activeGazeTargetsRef.current[0];
     const imgEl = imgRef.current;
     if (!firstActive || !imgEl) return;
     const rect = imgEl.getBoundingClientRect();
@@ -402,7 +414,7 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
       innerEl: paperScrollRef.current,
       writingDirection: targetDir,
     });
-  }, [viewMode, hasPlaybackStarted, showEyeGaze, isPlaying, currentStepIndex, activeGazeTargets, writingDirection]);
+  }, [viewMode, hasPlaybackStarted, showEyeGaze, isPlaying, currentStepIndex, safePageIndex, writingDirection]);
 
   // Merge live front-to-back eye drawProgress into active step marks!
   // Before the user has pressed "実況再生" (initial standby), show zero marks so nothing draws on its own!
@@ -503,7 +515,8 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))}
-            className="rounded-md border border-[#E5DFD3] p-1.5 hover:bg-[#F6F3EC]"
+            disabled={zoom <= 0.7}
+            className="rounded-md border border-[#E5DFD3] p-1.5 hover:bg-[#F6F3EC] disabled:opacity-40"
             aria-label="縮小"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -511,6 +524,8 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
           <button
             type="button"
             onClick={() => setZoom(1)}
+            aria-label="拡大率を100%にリセット"
+            title="100%にリセット"
             className="rounded-md px-2 py-1 font-medium text-[#1C1E21] hover:bg-[#F6F3EC]"
           >
             {Math.round(zoom * 100)}%
@@ -518,7 +533,8 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
-            className="rounded-md border border-[#E5DFD3] p-1.5 hover:bg-[#F6F3EC]"
+            disabled={zoom >= 1.6}
+            className="rounded-md border border-[#E5DFD3] p-1.5 hover:bg-[#F6F3EC] disabled:opacity-40"
             aria-label="拡大"
           >
             <ZoomIn className="h-3.5 w-3.5" />
