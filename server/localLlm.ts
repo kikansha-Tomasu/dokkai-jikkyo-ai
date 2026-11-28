@@ -67,8 +67,18 @@ let nextReqId = 1;
 const pendingReqs = new Map<number, PendingWorkerReq>();
 
 /** Distinguishable failures so the UI can explain why local AI degraded. */
-export class LocalLlmBusyError extends Error {}
-export class LocalLlmTimeoutError extends Error {}
+export class LocalLlmBusyError extends Error {
+  constructor(message?: string) {
+    super(message);
+    this.name = 'LocalLlmBusyError';
+  }
+}
+export class LocalLlmTimeoutError extends Error {
+  constructor(message?: string) {
+    super(message);
+    this.name = 'LocalLlmTimeoutError';
+  }
+}
 
 // Serial queue so only one prompt runs on the GPU at a time
 let llmQueue: Promise<unknown> = Promise.resolve();

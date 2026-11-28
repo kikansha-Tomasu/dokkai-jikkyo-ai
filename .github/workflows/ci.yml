@@ -30,23 +30,20 @@ jobs:
       - name: Dependency vulnerability audit
         run: npm audit --audit-level=high
 
-      - name: Install Chromium for E2E
-        run: npx playwright-core install chromium
+      - name: Install Chromium for preview verification
+        run: npx playwright-core install --with-deps chromium
 
-      - name: Start dev servers
+      - name: Start API server
         run: |
-          npm run dev > /tmp/dokkai-dev.log 2>&1 &
+          npm run dev:server > /tmp/dokkai-api.log 2>&1 &
           for i in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:5173/ >/dev/null && curl -fsS http://127.0.0.1:3001/api/health >/dev/null; then
+            if curl -fsS http://127.0.0.1:3001/api/health >/dev/null; then
               exit 0
             fi
             sleep 1
           done
-          cat /tmp/dokkai-dev.log
+          cat /tmp/dokkai-api.log
           exit 1
-
-      - name: E2E smoke + axe (WCAG 2.1 AA)
-        run: npm run test:e2e
 
       - name: Start production preview
         run: |
@@ -63,10 +60,50 @@ jobs:
       - name: Production CSP verification
         run: npm run test:preview
 
-      - name: Upload E2E artifacts
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            script: test:e2e
+          - browser: firefox
+            script: test:e2e:firefox
+          - browser: webkit
+            script: test:e2e:webkit
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install ${{ matrix.browser }} for E2E
+        run: npx playwright-core install --with-deps ${{ matrix.browser }}
+
+      - name: Start dev servers
+        run: |
+          npm run dev > /tmp/dokkai-dev.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null && curl -fsS http://127.0.0.1:3001/api/health >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/dokkai-dev.log
+          exit 1
+
+      - name: E2E smoke + axe (WCAG 2.1 AA) on ${{ matrix.browser }}
+        run: npm run ${{ matrix.script }}
+
+      - name: Upload ${{ matrix.browser }} E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-artifacts
+          name: e2e-artifacts-${{ matrix.browser }}
           path: artifacts/
           if-no-files-found: ignore

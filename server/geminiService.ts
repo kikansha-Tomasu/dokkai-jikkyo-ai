@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { ensureAllChoicesMarked } from '../shared/choiceMarking.ts';
+import { HttpError } from './httpErrors.ts';
 import {
   ANALYZE_RESPONSE_SCHEMA,
   CHAT_RESPONSE_SCHEMA,
@@ -52,7 +53,10 @@ export function resolveModel(requested?: string): GeminiModelId {
 
 function createClient(apiKey: string): GoogleGenAI {
   if (!apiKey || !apiKey.trim()) {
-    throw new Error('GEMINI_API_KEY が設定されていません。画面右上の「AI・音声設定」からAPIキーを入力してください。');
+    throw new HttpError(
+      401,
+      'GEMINI_API_KEY が設定されていません。画面右上の「AI・音声設定」からAPIキーを入力してください。',
+    );
   }
   return new GoogleGenAI({ apiKey: apiKey.trim() });
 }
@@ -367,7 +371,10 @@ export async function createLiveEphemeralToken(params: {
   model: GeminiLiveModelId;
 }> {
   if (!params.apiKey || !params.apiKey.trim()) {
-    throw new Error('GEMINI_API_KEY が未設定です。AI・音声設定からAPIキーを入力してください。');
+    throw new HttpError(
+      401,
+      'GEMINI_API_KEY が未設定です。AI・音声設定からAPIキーを入力してください。',
+    );
   }
 
   const model = resolveLiveModel(params.liveModel);

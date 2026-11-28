@@ -52,8 +52,8 @@ npm run dev
 
 - `npm run dev` — フロントエンド（Vite）＋バックエンド（Express）を同時起動
 - `npm run build` — TypeScript型チェック＋本番ビルド
-- `npm test` — Vitest 単体テスト実行
-- `npm run test:e2e` — ヘッドレス Edge でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` と `E2E_BASE_URL=http://localhost:5173` を設定。Edge の場所は `EDGE_PATH` で変更可。Edge がない環境では `npx playwright-core install chromium` が必要）
+- `npm test` — Vitest 単体テスト＋API 境界テスト（不正 JSON／过大 body／不正 Content-Type／enum・画像・音声バリデーション／health）実行
+- `npm run test:e2e` — ヘッドレス Chromium でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` が必要。既定 URL は `http://127.0.0.1:5173` で `E2E_BASE_URL` で変更可。Windows に Edge がある場合はその実行ファイルを優先し、`EDGE_PATH` で変更可）
 - `npm run test:e2e:firefox` / `npm run test:e2e:webkit` — 同じシナリオを Firefox / WebKit で実行（`npx playwright-core install firefox webkit` でブラウザを事前インストール。`E2E_BROWSER=firefox|webkit` でも切替可）
 - `npm run preview` — 本番ビルドを CSP 付きで配信（`/api` は 3001 へプロキシ）
 - `npm run test:preview` — 本番 preview の CSP ディレクティブを検証し、UI・blob AudioWorklet・data/blob 画像・Web フォント・PDF.js worker・Gemini Live の WSS が違反なく動き、インラインスクリプトだけが実際にブロックされることを確認（`npm run preview` と API 起動が必要）
@@ -68,9 +68,15 @@ LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
 
 ### CI
 
-`.github/workflows/ci.yml` で `npm ci` → 型チェック＋本番ビルド → 単体テスト → `npm audit --audit-level=high` → Chromium E2E（axe 含む）→ 本番 preview の CSP 検証を push / PR ごとに実行します。
+`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit の E2E（axe 含む）を push / PR ごとに実行します。ブラウザごとの成果物は `e2e-artifacts-<browser>` にアップロードされます。
 
 CSP は本番 preview にのみ適用します。開発サーバーは Vite HMR とテストスクリプトの注入のため除外しています。`nosniff` / `X-Frame-Options` / `Referrer-Policy` は dev・preview・API のすべてで共通です。全チャンク共通の警告閾値を 600 kB に引き上げています（PDF 選択時のみ読み込む pdfjs チャンクが 500.15 kB / gzip 149.79 kB と既定値をわずかに超えるため）。
+
+### API のレート制限・監視
+
+`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン）は、クライアント IP 単位のメモリレート制限を 1 分窓で適用します。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` を設定してください（未設定時は `X-Forwarded-For` を信頼しません）。
+
+すべての API レスポンスに `X-Request-ID` を付与し、エラーは `requestId`・`status`・`path` を含む構造化 JSON ログを出力します（API キー本体はログに出しません）。`/api/health` は liveness と依存コンポーネントの状態（`status` / `degradedDependencies` / `localSttError` / `hfTtsError`）を返し、`/api/ready` は readiness 用の軽量エンドポイントです。公開環境では、ここで出したログとメトリクスを外部のログ集約基盤・アラートに接続してください（アプリ内だけではアラートは発火しません）。
 
 ### 本番環境での CORS 設定
 

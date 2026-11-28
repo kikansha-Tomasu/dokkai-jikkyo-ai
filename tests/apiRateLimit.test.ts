@@ -1,0 +1,62 @@
+import type { Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+process.env.NODE_ENV = 'test';
+process.env.RATE_LIMIT_CHAT = '2';
+delete process.env.DISABLE_API_RATE_LIMIT;
+
+const { app } = await import('../server/index.ts');
+
+let server: Server;
+let baseUrl: string;
+
+beforeAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, '127.0.0.1', () => resolve());
+    server.once('error', reject);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('failed to bind test server');
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((err) => (err ? reject(err) : resolve()));
+  });
+});
+
+describe('HTTP rate limiting on mounted /api routes', () => {
+  it('exposes limit headers and returns 429 with Retry-After after the limit', async () => {
+    const responses: Response[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      responses.push(
+        await fetch(`${baseUrl}/api/chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        }),
+      );
+    }
+
+    expect(responses[0].headers.get('x-ratelimit-limit')).toBe('2');
+    expect(responses[0].headers.get('x-ratelimit-remaining')).toBe('1');
+    expect(responses[1].headers.get('x-ratelimit-remaining')).toBe('0');
+    expect(responses[0].status).toBe(400);
+    expect(responses[1].status).toBe(400);
+
+    expect(responses[2].status).toBe(429);
+    expect(Number(responses[2].headers.get('retry-after'))).toBeGreaterThan(0);
+    const body = (await responses[2].json()) as { error?: string; requestId?: string };
+    expect(body.error).toContain('リクエストが多すぎます');
+    expect(body.requestId).toBeTruthy();
+  });
+
+  it('does not rate-limit an unconfigured route such as /api/health', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const res = await fetch(`${baseUrl}/api/health`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-ratelimit-limit')).toBeNull();
+    }
+  });
+});
