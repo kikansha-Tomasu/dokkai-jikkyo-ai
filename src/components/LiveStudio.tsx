@@ -801,7 +801,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 setDockTab('commentary');
                 setViewMode('process');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-shadow ${
                 viewMode === 'process'
                   ? 'bg-[#1C1E21] text-white shadow-xs'
                   : 'text-[#525866] hover:text-[#1C1E21]'
@@ -821,7 +821,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 setDockTab('commentary');
                 setViewMode('result');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-shadow ${
                 viewMode === 'result'
                   ? 'bg-[#C92A2A] text-white shadow-xs'
                   : 'text-[#525866] hover:text-[#1C1E21]'
@@ -838,7 +838,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStageKind('image')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-shadow ${
                   stageKind === 'image'
                     ? 'bg-[#EFF6FF] text-[#1E40AF]'
                     : 'text-[#5B677A] hover:text-[#1C1E21]'
@@ -850,7 +850,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setStageKind('text')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-shadow ${
                   stageKind === 'text'
                     ? 'bg-[#EFF6FF] text-[#1E40AF]'
                     : 'text-[#5B677A] hover:text-[#1C1E21]'
@@ -892,7 +892,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               type="button"
               onClick={() => setShowEyeGaze((v) => !v)}
               aria-pressed={showEyeGaze}
-              className={`inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold transition-shadow ${
                 showEyeGaze
                   ? 'bg-[#EFF6FF] text-[#1E40AF]'
                   : 'bg-white text-[#525866] hover:bg-[#FAF8F4]'
@@ -947,7 +947,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               setInkMode((m) => (m === 'exam_black' ? 'review_color' : 'exam_black'))
             }
             aria-pressed={inkMode === 'exam_black'}
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-shadow ${
               inkMode === 'exam_black'
                 ? 'border-[#1C1E21] bg-[#1C1E21] text-white'
                 : 'border-[#DFD8CA] bg-white text-[#334155] hover:bg-[#FAF8F4]'
@@ -1065,7 +1065,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               type="button"
               onClick={() => setDockTab('commentary')}
               aria-pressed={dockTab === 'commentary'}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-shadow ${
                 dockTab === 'commentary'
                   ? 'bg-white text-[#1C1E21] shadow-xs'
                   : 'text-[#525866] hover:text-[#1C1E21]'
@@ -1103,7 +1103,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
                 setDockTab('chat');
               }}
               aria-pressed={dockTab === 'chat'}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-shadow ${
                 dockTab === 'chat'
                   ? 'bg-[#1C1E21] text-white shadow-xs'
                   : 'text-[#334155] hover:bg-white/60'
