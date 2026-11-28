@@ -128,6 +128,12 @@ function ensureWorker(): Promise<void> {
     const bootTimer = setTimeout(() => {
       if (!settled) {
         settled = true;
+        // Avoid caching a permanently rejected boot promise (see localLlm.ts).
+        if (workerProc === proc) {
+          proc.kill();
+          workerProc = null;
+          workerReadyPromise = null;
+        }
         reject(new Error('SBV2 worker boot timed out.'));
       }
     }, 30_000);

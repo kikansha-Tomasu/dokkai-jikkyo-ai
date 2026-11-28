@@ -25,13 +25,21 @@ def _load_ocr():
         return RapidOCR()
 
 
+# Reject decompression bombs before Pillow allocates the full pixel buffer.
+MAX_PAGE_PIXELS = 20_000_000
+
+
 def _extract_page(ocr: Any, page_index: int, image_b64: str) -> dict[str, Any]:
     from PIL import Image
     import numpy as np
 
+    Image.MAX_IMAGE_PIXELS = MAX_PAGE_PIXELS
     raw = base64.b64decode(image_b64)
-    img = Image.open(io.BytesIO(raw)).convert("RGB")
-    width, height = img.size
+    with Image.open(io.BytesIO(raw)) as opened:
+        width, height = opened.size
+        if width <= 0 or height <= 0 or width * height > MAX_PAGE_PIXELS:
+            raise ValueError(f"Image dimensions are too large: {width}x{height}")
+        img = opened.convert("RGB")
     arr = np.array(img)
 
     with contextlib.redirect_stdout(sys.stderr):

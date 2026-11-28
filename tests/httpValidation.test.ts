@@ -5,10 +5,13 @@ import {
   parseAiProvider,
   parseArray,
   parseAudioBase64,
+  parseExamQuestions,
   parseGeminiVoice,
   parsePageImages,
+  parsePassageBlocks,
   parseRecord,
   parseSubjectHint,
+  parseUserAnswers,
   requireJsonObject,
 } from '../server/httpValidation.ts';
 
@@ -138,5 +141,35 @@ describe('request body validation', () => {
     expect(() => parseRecord([], 'userAnswers')).toThrow(HttpError);
     expect(parseAudioBase64('AAAA')).toBe('AAAA');
     expect(() => parseAudioBase64('not base64!')).toThrow(HttpError);
+  });
+
+  it('validates the nested shapes consumed by the grading prompt serializer', () => {
+    const block = { id: 'p1', label: '本文', text: '本文です。' };
+    const question = {
+      id: 'q1',
+      numberLabel: '問1',
+      type: 'choice',
+      prompt: '選択せよ',
+      points: 10,
+      modelAnswer: '①',
+      explanationSummary: '理由',
+      choices: [{ id: 'q1_c1', label: 'ア', text: '選択肢' }],
+      scoringRubric: [{ point: '要点', weight: 5 }],
+    };
+    expect(parsePassageBlocks([block])).toEqual([block]);
+    expect(parseExamQuestions([question])[0].choices).toHaveLength(1);
+    expect(parseUserAnswers({ q1: '①' })).toEqual({ q1: '①' });
+
+    // Previously these passed a shallow array check and caused a 500 in prompts.ts.
+    expect(() => parsePassageBlocks([null])).toThrow(HttpError);
+    expect(() => parsePassageBlocks([{ id: 'p1' }])).toThrow(HttpError);
+    expect(() => parseExamQuestions([null])).toThrow(HttpError);
+    expect(() => parseExamQuestions([{ ...question, choices: [null] }])).toThrow(HttpError);
+    expect(() => parseExamQuestions([{ ...question, type: ' essay' }])).toThrow(HttpError);
+    expect(() => parseUserAnswers({ q1: 42 })).toThrow(HttpError);
+    expect(() =>
+      parseUserAnswers(JSON.parse('{"__proto__":{"polluted":"yes"}}')),
+    ).toThrow(HttpError);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

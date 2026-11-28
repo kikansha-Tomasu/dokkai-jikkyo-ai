@@ -57,6 +57,11 @@ export class RateLimiter {
     };
   }
 
+  /** Live bucket count; useful for detecting unbounded growth under load. */
+  get size(): number {
+    return this.hits.size;
+  }
+
   reset(): void {
     this.hits.clear();
   }

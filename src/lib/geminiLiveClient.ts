@@ -70,6 +70,8 @@ export class GeminiLiveTutorClient {
   private aiTranscriptBuffer = '';
   private lastCitedStep: number | undefined;
   private isDisconnecting = false;
+  /** Incremented on every connect/disconnect so stale async setups cannot win. */
+  private connectGeneration = 0;
 
   constructor(callbacks: LiveTutorCallbacks) {
     this.callbacks = callbacks;
@@ -91,21 +93,27 @@ export class GeminiLiveTutorClient {
     examSession: ExamSession;
     currentStepNumber: number;
   }): Promise<{ model: GeminiLiveModelId }> {
+    const generation = ++this.connectGeneration;
     this.isDisconnecting = false;
     this.userTranscriptBuffer = '';
     this.aiTranscriptBuffer = '';
     this.lastCitedStep = undefined;
     this.callbacks.onStateChange('connecting');
 
+    const isStale = (): boolean => generation !== this.connectGeneration || this.isDisconnecting;
+    const cancelled = (): Error => new Error('Gemini Live 接続がキャンセルされました。');
+
     try {
       // 1. Provision short-lived ephemeral token from our backend
       const { token, model } = await requestLiveEphemeralToken({
         settings: params.settings,
       });
+      if (isStale()) throw cancelled();
       this.activeModel = model;
 
       // 2. Dynamically load @google/genai only when Live WebSocket call begins (keeps initial bundle fast)
       const { Behavior, GoogleGenAI: GenAICtor, Modality, Type } = await import('@google/genai');
+      if (isStale()) throw cancelled();
       const ai = new GenAICtor({
         apiKey: token,
         apiVersion: 'v1beta',
@@ -210,6 +218,16 @@ export class GeminiLiveTutorClient {
         },
       });
 
+      if (isStale()) {
+        // disconnect() may have run while connect() was awaiting the SDK; it
+        // could not see this session yet, so close it here instead.
+        try {
+          session.close();
+        } catch {
+          // ignore
+        }
+        throw cancelled();
+      }
       this.liveSession = session;
 
       // 3. Start streaming 16kHz PCM microphone audio to Gemini Live
@@ -230,8 +248,16 @@ export class GeminiLiveTutorClient {
         onLevel: (lvl) => this.callbacks.onMicLevel(lvl),
       });
 
+      if (isStale()) {
+        await this.mic.stop();
+        throw cancelled();
+      }
       return { model };
     } catch (err) {
+      if (generation !== this.connectGeneration) {
+        // A disconnect (or newer connect) already owns cleanup and UI state.
+        throw err;
+      }
       await this.disconnect();
       const message =
         err instanceof Error
@@ -384,6 +410,7 @@ export class GeminiLiveTutorClient {
   }
 
   async disconnect(): Promise<void> {
+    this.connectGeneration++;
     this.isDisconnecting = true;
     this.flushPendingTurn();
     await this.mic.stop();

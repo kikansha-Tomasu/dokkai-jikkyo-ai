@@ -27,6 +27,10 @@ const CACHE_ROOT = path.resolve(process.cwd(), '.hf-cache');
 const VOICE_CACHE_DIR = path.join(CACHE_ROOT, 'voices');
 const WAV_DISK_CACHE_DIR = path.join(CACHE_ROOT, 'wav-cache');
 const WAV_CACHE_VERSION = 'sbv2-hybrid-v5';
+// Each unique text produces a new WAV. Bound the disk cache so repeated
+// synthesis cannot fill the volume over a long-running session.
+const MAX_WAV_CACHE_FILES = 500;
+const MAX_WAV_CACHE_BYTES = 250 * 1024 * 1024;
 env.cacheDir = CACHE_ROOT;
 
 interface VoiceProfile {
@@ -675,10 +679,47 @@ async function readWavFromDiskCache(
   }
 }
 
-async function writeWavToDiskCache(cacheKey: string, wavBuffer: Buffer): Promise<void> {
+async function pruneWavDiskCache(newFilePath: string, newSize: number): Promise<void> {
+  const names = await fs.readdir(WAV_DISK_CACHE_DIR);
+  const candidates = await Promise.all(
+    names
+      .filter((name) => name.endsWith('.wav'))
+      .map(async (name) => {
+        const filePath = path.join(WAV_DISK_CACHE_DIR, name);
+        try {
+          const stat = await fs.stat(filePath);
+          return { filePath, mtimeMs: stat.mtimeMs, size: stat.size };
+        } catch {
+          return null;
+        }
+      }),
+  );
+  const files = candidates
+    .filter((entry): entry is { filePath: string; mtimeMs: number; size: number } => entry !== null)
+    .sort((a, b) => a.mtimeMs - b.mtimeMs);
+
+  let totalBytes = files.reduce((sum, file) => sum + file.size, 0) + newSize;
+  let count = files.length + 1;
+  for (const file of files) {
+    if (count <= MAX_WAV_CACHE_FILES && totalBytes <= MAX_WAV_CACHE_BYTES) break;
+    if (file.filePath === newFilePath) continue;
+    try {
+      await fs.unlink(file.filePath);
+      totalBytes -= file.size;
+      count -= 1;
+    } catch {
+      // Best effort: a failed prune must not break synthesis.
+    }
+  }
+}
+
+/** Exported for cache-boundary tests; synthesis code calls it internally. */
+export async function writeWavToDiskCache(cacheKey: string, wavBuffer: Buffer): Promise<void> {
   try {
     await fs.mkdir(WAV_DISK_CACHE_DIR, { recursive: true });
-    await fs.writeFile(buildDiskCachePath(cacheKey), wavBuffer);
+    const filePath = buildDiskCachePath(cacheKey);
+    await pruneWavDiskCache(filePath, wavBuffer.length);
+    await fs.writeFile(filePath, wavBuffer);
   } catch {
     // Non-fatal disk cache write failure
   }

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 process.env.NODE_ENV = 'test';
 process.env.RATE_LIMIT_CHAT = '2';
+process.env.RATE_LIMIT_HF_TTS_WARMUP = '2';
 // Keep the fixed window stable for the whole test file (no wall-clock rollover).
 process.env.RATE_LIMIT_WINDOW_MS = '600000';
 delete process.env.DISABLE_API_RATE_LIMIT;
@@ -81,6 +82,36 @@ describe('HTTP rate limiting on mounted /api routes', () => {
     expect(responses[0].headers.get('x-ratelimit-limit')).toBe('30');
     expect(responses[1].headers.get('x-ratelimit-remaining')).toBe('28');
     expect(responses[30].status).toBe(429);
+  });
+
+  it('rate-limits model warmup routes before they can start a model load', async () => {
+    // Malformed JSON is rejected after the limiter, so the expensive warmup
+    // handler is never reached while we verify the route's own budget.
+    const responses: Response[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      responses.push(
+        await fetch(`${baseUrl}/api/tts/hf/warmup`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{"broken":',
+        }),
+      );
+    }
+    expect(responses[0].headers.get('x-ratelimit-limit')).toBe('2');
+    expect(responses[1].status).toBe(400);
+    expect(responses[2].status).toBe(429);
+    expect(Number(responses[2].headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  it('rejects unknown /api paths before parsing a large JSON body', async () => {
+    const res = await fetch(`${baseUrl}/api/does-not-exist`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"broken":',
+    });
+    expect(res.status).toBe(404);
+    // A body-parser error would have produced status 400 instead.
+    expect(res.headers.get('x-ratelimit-limit')).toBeNull();
   });
 
   it('does not rate-limit an unconfigured route such as /api/health', async () => {

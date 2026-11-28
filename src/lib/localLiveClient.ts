@@ -221,8 +221,12 @@ export class LocalLiveTutorClient {
       return false;
     }
 
+    // Keep references outside try: a failure after getUserMedia used to leak
+    // the microphone tracks (and sometimes an AudioContext) permanently.
+    let stream: MediaStream | undefined;
+    let ctx: AudioContext | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -245,20 +249,26 @@ export class LocalLiveTutorClient {
         return false;
       }
 
-      const ctx = new Ctor();
+      ctx = new Ctor();
       if (ctx.state === 'suspended') {
         await ctx.resume().catch(() => undefined);
+      }
+      if (this.disposed) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => undefined);
+        return false;
       }
 
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(2048, 1, 1);
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
+      const captureSampleRate = ctx.sampleRate;
 
       processor.onaudioprocess = (ev) => {
         if (this.disposed) return;
         const input = ev.inputBuffer.getChannelData(0);
-        this.processMicFrame(input, ctx.sampleRate);
+        this.processMicFrame(input, captureSampleRate);
       };
 
       source.connect(processor);
@@ -273,6 +283,8 @@ export class LocalLiveTutorClient {
       this.micActive = true;
       return true;
     } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined);
       this.micActive = false;
       return false;
     }
@@ -402,7 +414,7 @@ export class LocalLiveTutorClient {
 
     try {
       const wavBase64 = encodePcmFloat32ToWavBase64(merged, TARGET_SAMPLE_RATE);
-      const language = this.params?.examSession.subject === 'english' ? 'ja' : 'ja';
+      const language = this.params?.examSession.subject === 'english' ? 'en' : 'ja';
       const result = await transcribeLocalAudioRequest({
         audioBase64: wavBase64,
         language,

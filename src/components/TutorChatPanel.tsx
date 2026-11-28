@@ -446,7 +446,10 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
         followUpSuggestions: answer.followUpSuggestions,
       };
 
-      const nextMessages = [...withUser, assistantMsg];
+      // Preserve any live-turn messages appended while the request was pending.
+      const latest = messagesRef.current;
+      const base = latest.some((m) => m.id === userMsg.id) ? latest : [...latest, userMsg];
+      const nextMessages = [...base, assistantMsg];
       messagesRef.current = nextMessages;
       onUpdateChat(nextMessages, answer.interactionId ?? interactionIdRef.current);
 

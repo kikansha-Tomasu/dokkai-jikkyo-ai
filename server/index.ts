@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
-import type { AiProvider, ExamQuestion, PassageBlock } from '../shared/types.ts';
+import type { AiProvider } from '../shared/types.ts';
 import {
   analyzeUploadedExam,
   askTutorChat,
@@ -36,9 +36,9 @@ import {
 import { formatError } from './httpErrors.ts';
 import {
   parseAiProvider,
-  parseArray,
   parseAudioBase64,
   parseDifficulty,
+  parseExamQuestions,
   parseFormat,
   parseGeminiVoice,
   parseHfVoice,
@@ -46,10 +46,11 @@ import {
   parseOptionalNumber,
   parseOptionalString,
   parsePageImages,
-  parseRecord,
+  parsePassageBlocks,
   parseStepPhase,
   parseSubject,
   parseSubjectHint,
+  parseUserAnswers,
   requireJsonObject,
 } from './httpValidation.ts';
 import { RateLimiter, type RateLimitRule } from './rateLimit.ts';
@@ -155,13 +156,33 @@ const RATE_LIMIT_RULES: Readonly<Record<string, RateLimitRule>> = {
   '/api/chat': { limit: positiveIntEnv('RATE_LIMIT_CHAT', 60), windowMs: RATE_LIMIT_WINDOW_MS },
   '/api/tts': { limit: positiveIntEnv('RATE_LIMIT_TTS', 30), windowMs: RATE_LIMIT_WINDOW_MS },
   '/api/tts/hf': { limit: positiveIntEnv('RATE_LIMIT_HF_TTS', 30), windowMs: RATE_LIMIT_WINDOW_MS },
+  // Warmup endpoints start model loads in child workers. They are cheap to
+  // call but expensive to execute, so they need their own (stricter) budget.
+  '/api/tts/hf/warmup': {
+    limit: positiveIntEnv('RATE_LIMIT_HF_TTS_WARMUP', 10),
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  },
   '/api/stt/local': { limit: positiveIntEnv('RATE_LIMIT_STT', 30), windowMs: RATE_LIMIT_WINDOW_MS },
+  '/api/stt/local/warmup': {
+    limit: positiveIntEnv('RATE_LIMIT_STT_WARMUP', 10),
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  },
   '/api/live-token': {
     limit: positiveIntEnv('RATE_LIMIT_LIVE_TOKEN', 20),
     windowMs: RATE_LIMIT_WINDOW_MS,
   },
 };
 const rateLimiter = new RateLimiter(RATE_LIMIT_RULES);
+
+/** Keep route normalization identical between the limiter and the pre-parser guard. */
+function normalizedApiRoute(req: express.Request): string {
+  return `${req.baseUrl}${req.path}`.replace(/\/+$/, '').toLowerCase();
+}
+
+// Reject unknown /api paths before body parsing so bogus requests cannot force
+// 35 MB of JSON work for a route that only ends in a 404. New routes must be
+// added here (or to RATE_LIMIT_RULES, which is included automatically).
+const KNOWN_API_ROUTES = new Set([...Object.keys(RATE_LIMIT_RULES), '/api/health', '/api/ready']);
 
 app.use((req, res, next) => {
   const request = req as RequestWithId;
@@ -283,7 +304,7 @@ app.use('/api', (req, res, next) => {
   // Inside app.use('/api', ...) Express strips the mount prefix from req.path.
   // Express routing is case-insensitive and tolerates trailing slashes, so the
   // limiter key must be normalized the same way to prevent trivial bypasses.
-  const route = `${req.baseUrl}${req.path}`.replace(/\/+$/, '').toLowerCase();
+  const route = normalizedApiRoute(req);
   const rule = RATE_LIMIT_RULES[route];
   if (!rule) return next();
 
@@ -301,6 +322,18 @@ app.use('/api', (req, res, next) => {
     'リクエストが多すぎます。少し待ってから再試行してください。',
     new Error(`rate limit exceeded for ${route}`),
   );
+});
+
+app.use('/api', (req, res, next) => {
+  const route = normalizedApiRoute(req);
+  if (
+    !KNOWN_API_ROUTES.has(route) ||
+    ((route === '/api/health' || route === '/api/ready') && req.method !== 'GET')
+  ) {
+    sendClientError(req, res, 404, '指定されたAPIエンドポイントが見つかりません。');
+    return;
+  }
+  next();
 });
 
 app.use(express.json({ limit: '35mb' }));
@@ -507,9 +540,9 @@ app.post('/api/grade-and-commentary', async (req, res) => {
     const aiProvider = parseAiProvider(body.aiProvider);
     const subject = parseSubject(body.subject);
     const title = parseOptionalString(body.title, 'title', 500) ?? '';
-    const blocks = parseArray(body.blocks, 'blocks', 500) as PassageBlock[];
-    const questions = parseArray(body.questions, 'questions', 200) as ExamQuestion[];
-    const userAnswers = parseRecord(body.userAnswers, 'userAnswers') as Record<string, string>;
+    const blocks = parsePassageBlocks(body.blocks);
+    const questions = parseExamQuestions(body.questions);
+    const userAnswers = parseUserAnswers(body.userAnswers);
     const model = parseOptionalString(body.model, 'model', 100);
 
     const result = shouldRouteToGemini(aiProvider, apiKey)
@@ -720,40 +753,42 @@ if (!isTestEnv(process.env.NODE_ENV) && process.env.API_NO_LISTEN !== '1') {
   });
 
   // Graceful shutdown: clean up child processes on SIGTERM/SIGINT
+  let shuttingDown = false;
   function gracefulShutdown(signal: string): void {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[読解実況AI API] Received ${signal}, shutting down gracefully...`);
-    server.close(() => {
-      console.log('[読解実況AI API] HTTP server closed.');
-      // Dispose of child workers
-      try {
-        void import('./localLlm.ts').then((m) => m.disposeLocalLlm());
-      } catch {
-        // ignore
-      }
-      try {
-        void import('./localStt.ts').then((m) => m.disposeLocalStt());
-      } catch {
-        // ignore
-      }
-      try {
-        void import('./localOcr.ts').then((m) => m.shutdownOcrWorker());
-      } catch {
-        // ignore
-      }
-      try {
-        void import('./sbv2Bridge.ts').then((m) => m.shutdownSbv2Worker());
-      } catch {
-        // ignore
-      }
-      console.log('[読解実況AI API] Shutdown complete.');
-      process.exit(0);
-    });
 
     // Force exit after 10 seconds if graceful shutdown fails
-    setTimeout(() => {
+    const forceExitTimer = setTimeout(() => {
       console.error('[読解実況AI API] Forced shutdown after timeout.');
       process.exit(1);
-    }, 10000);
+    }, 10_000);
+
+    const finish = async (): Promise<void> => {
+      // Await disposal: fire-and-forget used to exit before children were killed,
+      // and async import rejections escaped the old try/catch entirely.
+      const results = await Promise.allSettled([
+        import('./localLlm.ts').then((m) => m.disposeLocalLlm()),
+        import('./localStt.ts').then((m) => m.disposeLocalStt()),
+        import('./localOcr.ts').then((m) => m.shutdownOcrWorker()),
+        import('./sbv2Bridge.ts').then((m) => m.shutdownSbv2Worker()),
+      ]);
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          console.error(`[読解実況AI API] Worker disposal ${index} failed:`, result.reason);
+        }
+      });
+      clearTimeout(forceExitTimer);
+      console.log('[読解実況AI API] Shutdown complete.');
+      process.exit(0);
+    };
+
+    server.close((err) => {
+      if (err) console.error('[読解実況AI API] HTTP server close error:', err);
+      else console.log('[読解実況AI API] HTTP server closed.');
+      void finish();
+    });
   }
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

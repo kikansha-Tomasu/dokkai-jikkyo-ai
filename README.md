@@ -75,7 +75,7 @@ CSP は本番 preview にのみ適用します。開発サーバーは Vite HMR 
 
 ### API のレート制限・監視
 
-`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン）は、クライアント IP 単位のメモリレート制限を固定窓で適用します（既定の窓は 60000ms、`RATE_LIMIT_WINDOW_MS` で変更）。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` にホップ数またはプロキシ IP を設定してください（未設定時は `X-Forwarded-For` を信頼しません。本番扱い、つまり明示的な `development` / `test` 以外の `NODE_ENV`（未設定・空・未知値を含む）で `true` を指定すると、なりすまし可能なため拒否して `false` に戻します）。この制限は単一プロセス内のメモリ実装のため、複数インスタンスで公開する場合は WAF／エッジ側のレート制限も併用してください（production 起動時に警告ログを出します）。障害時の確認手順は `RUNBOOK.md` を参照してください。
+`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン、およびモデルの warmup）は、クライアント IP 単位のメモリレート制限を固定窓で適用します（既定の窓は 60000ms、`RATE_LIMIT_WINDOW_MS` で変更。warmup は `RATE_LIMIT_HF_TTS_WARMUP` / `RATE_LIMIT_STT_WARMUP` で既定 10 回）。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` にホップ数またはプロキシ IP を設定してください（未設定時は `X-Forwarded-For` を信頼しません。本番扱い、つまり明示的な `development` / `test` 以外の `NODE_ENV`（未設定・空・未知値を含む）で `true` を指定すると、なりすまし可能なため拒否して `false` に戻します）。この制限は単一プロセス内のメモリ実装のため、複数インスタンスで公開する場合は WAF／エッジ側のレート制限も併用してください（production 起動時に警告ログを出します）。障害時の確認手順は `RUNBOOK.md` を参照してください。
 
 すべての API レスポンスに `X-Request-ID` を付与し、エラーは `requestId`・`status`・`path` を含む構造化 JSON ログを出力します（API キー本体はログに出しません）。`/api/health` は liveness と依存コンポーネントの状態（`status` / `degradedDependencies` / `localSttError` / `hfTtsError`）を返し、`/api/ready` は readiness 用の軽量エンドポイントです。公開環境では、ここで出したログとメトリクスを外部のログ集約基盤・アラートに接続してください（アプリ内だけではアラートは発火しません）。
 

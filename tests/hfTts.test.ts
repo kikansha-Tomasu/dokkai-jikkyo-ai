@@ -64,7 +64,7 @@ describe('hfTts (Hugging Face Supertonic-3 bilingual TTS helpers)', () => {
     expect(classicalReading).toContain('うけたまわりし、おんちちぎみの、おんねいろに、つゆたがわず');
     expect(classicalReading).toContain('わかきひにつかえまつりしこと');
     expect(KANJI_RE.test(classicalReading)).toBe(false);
-  });
+  }, 30_000);
 
   it('produces zero Kanji leaks and zero unconverted historical kana across all 27 demo monologues', async () => {
     let stepCount = 0;

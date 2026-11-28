@@ -39,4 +39,15 @@ describe('RateLimiter', () => {
     const limiter = new RateLimiter({});
     expect(limiter.check('/api/health', 'a')).toMatchObject({ allowed: true, limit: 0 });
   });
+
+  it('prunes expired buckets so distinct clients do not grow the map forever', () => {
+    let now = 0;
+    const limiter = new RateLimiter({ '/api/chat': { limit: 1, windowMs: 1000 } }, () => now);
+    for (let i = 0; i < 500; i += 1) {
+      now = i * 100;
+      limiter.check('/api/chat', `ip-${i}`);
+    }
+    // At most one window worth of clients (~10) can still be live.
+    expect(limiter.size).toBeLessThan(20);
+  });
 });

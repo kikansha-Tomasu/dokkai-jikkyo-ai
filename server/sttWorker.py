@@ -88,9 +88,23 @@ def _decode_wav_to_16k_float32(wav_bytes: bytes):
     from scipy.io import wavfile
 
     sr, data = wavfile.read(io.BytesIO(wav_bytes))
+    # A crafted header can claim an absurd sample rate and make the resampler
+    # allocate billions of samples. Reject it before any allocation happens.
+    if not isinstance(sr, (int, np.integer)) or sr < 4000 or sr > 192000:
+        raise ValueError(f"Unsupported WAV sample rate: {sr}")
+
     arr = np.asarray(data)
     if arr.ndim == 2:
         arr = arr.mean(axis=1)
+
+    duration_sec = len(arr) / float(sr)
+    # Cap duration before resampling: target_len is derived from the header and
+    # must never be allowed to drive an unbounded np.linspace/np.interp.
+    if duration_sec > 30:
+        raise ValueError("Audio is too long (max 30 seconds)")
+    max_source_samples = 192000 * 30
+    if len(arr) > max_source_samples:
+        raise ValueError("Audio has too many samples")
 
     if np.issubdtype(arr.dtype, np.integer):
         max_val = float(np.iinfo(arr.dtype).max)
@@ -99,12 +113,13 @@ def _decode_wav_to_16k_float32(wav_bytes: bytes):
         arr = arr.astype(np.float32)
 
     arr = np.clip(arr, -1.0, 1.0)
-    duration_sec = len(arr) / float(max(1, sr))
 
     # Linear resample to 16,000 Hz if needed
     target_sr = 16000
     if sr != target_sr and len(arr) > 1:
         target_len = max(1, int(round(len(arr) * target_sr / float(sr))))
+        if target_len > 16000 * 30:
+            raise ValueError("Resampled audio is too long")
         x_old = np.linspace(0.0, 1.0, num=len(arr), endpoint=False)
         x_new = np.linspace(0.0, 1.0, num=target_len, endpoint=False)
         arr = np.interp(x_new, x_old, arr).astype(np.float32)

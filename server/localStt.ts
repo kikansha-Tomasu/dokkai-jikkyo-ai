@@ -93,6 +93,12 @@ function ensureSttWorker(): Promise<void> {
     const bootTimer = setTimeout(() => {
       if (!settled) {
         settled = true;
+        // Avoid caching a permanently rejected boot promise (see localLlm.ts).
+        if (sttProc === proc) {
+          proc.kill();
+          sttProc = null;
+          sttBootPromise = null;
+        }
         reject(new Error('Local STT worker boot timed out.'));
       }
     }, 30_000);

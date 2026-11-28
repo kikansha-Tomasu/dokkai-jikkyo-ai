@@ -189,7 +189,8 @@ export function getLocalLlmStatus(): {
   };
 }
 
-function ensureWorker(): Promise<void> {
+/** Exported for boot-recovery tests; production callers use sendWorkerCommand(). */
+export function ensureWorker(): Promise<void> {
   if (workerProc && !workerProc.killed && workerReadyPromise) {
     return workerReadyPromise;
   }
@@ -210,6 +211,14 @@ function ensureWorker(): Promise<void> {
     const bootTimer = setTimeout(() => {
       if (!settled) {
         settled = true;
+        // A timed-out boot used to leave the rejected promise cached forever,
+        // disabling this subsystem until a full server restart. Kill the slow
+        // child and clear the cache so the next request can respawn it.
+        if (workerProc === proc) {
+          proc.kill();
+          workerProc = null;
+          workerReadyPromise = null;
+        }
         reject(new Error('Local LLM worker boot timed out.'));
       }
     }, 30_000);

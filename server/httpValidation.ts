@@ -1,9 +1,11 @@
 import type {
   AiProvider,
   DifficultyLevel,
+  ExamQuestion,
   GeminiTtsVoice,
   HfTtsVoice,
   PageImageData,
+  PassageBlock,
   QuestionFormatPreference,
   StepPhase,
   Subject,
@@ -136,6 +138,155 @@ export function parseRecord(
     throw new HttpError(400, `${field} はオブジェクトで指定してください。`);
   }
   return value as Record<string, unknown>;
+}
+
+function requiredString(
+  value: unknown,
+  field: string,
+  maxLength: number,
+  allowEmpty = true,
+): string {
+  if (typeof value !== 'string' || value.length > maxLength || (!allowEmpty && !value.trim())) {
+    throw new HttpError(400, `${field} が不正です。`);
+  }
+  return value;
+}
+
+function optionalString(value: unknown, field: string, maxLength: number): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return requiredString(value, field, maxLength);
+}
+
+function finiteNumber(value: unknown, field: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new HttpError(400, `${field} が不正です。`);
+  }
+  return value;
+}
+
+/**
+ * The grading route serializes these arrays directly into prompts. Shallow
+ * array checks used to let `null` or wrong-typed fields through and turn bad
+ * client input into a 500, so validate the shape actually consumed there.
+ */
+export function parsePassageBlocks(value: unknown): PassageBlock[] {
+  const raw = parseArray(value, 'blocks', 500);
+  return raw.map((entry, index) => {
+    const field = `blocks[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new HttpError(400, `${field} が不正です。`);
+    }
+    const block = entry as Record<string, unknown>;
+    // Keep unknown fields intact: validation must not silently drop data that
+    // other consumers (e.g. Kanbun rendering) may rely on.
+    const parsed: PassageBlock = {
+      ...(block as unknown as PassageBlock),
+      id: requiredString(block.id, `${field}.id`, 200, false),
+      text: requiredString(block.text, `${field}.text`, 100_000),
+    };
+    const label = optionalString(block.label, `${field}.label`, 500);
+    if (label !== undefined) parsed.label = label;
+    const readingAid = optionalString(block.readingAid, `${field}.readingAid`, 20_000);
+    if (readingAid !== undefined) parsed.readingAid = readingAid;
+    if (block.underlines !== undefined) {
+      const underlines = parseArray(block.underlines, `${field}.underlines`, 200);
+      parsed.underlines = underlines.map((item, underlineIndex) => {
+        const itemField = `${field}.underlines[${underlineIndex}]`;
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          throw new HttpError(400, `${itemField} が不正です。`);
+        }
+        const underline = item as Record<string, unknown>;
+        return {
+          label: requiredString(underline.label, `${itemField}.label`, 500, false),
+          quote: requiredString(underline.quote, `${itemField}.quote`, 5_000, false),
+        };
+      });
+    }
+    return parsed;
+  });
+}
+
+export function parseExamQuestions(value: unknown): ExamQuestion[] {
+  const raw = parseArray(value, 'questions', 200);
+  return raw.map((entry, index) => {
+    const field = `questions[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new HttpError(400, `${field} が不正です。`);
+    }
+    const q = entry as Record<string, unknown>;
+    if (q.type !== 'choice' && q.type !== 'descriptive') {
+      throw new HttpError(400, `${field}.type が不正です。`);
+    }
+    const parsed: ExamQuestion = {
+      ...(q as unknown as ExamQuestion),
+      id: requiredString(q.id, `${field}.id`, 200, false),
+      numberLabel: requiredString(q.numberLabel, `${field}.numberLabel`, 200, false),
+      type: q.type,
+      prompt: requiredString(q.prompt, `${field}.prompt`, 30_000),
+      points: finiteNumber(q.points, `${field}.points`, 0, 1000),
+      modelAnswer: requiredString(q.modelAnswer, `${field}.modelAnswer`, 30_000),
+      explanationSummary: requiredString(q.explanationSummary, `${field}.explanationSummary`, 30_000),
+    };
+    const maxChars = q.maxChars === undefined || q.maxChars === null
+      ? undefined
+      : finiteNumber(q.maxChars, `${field}.maxChars`, 0, 100_000);
+    if (maxChars !== undefined) parsed.maxChars = maxChars;
+    const correctChoiceId = optionalString(q.correctChoiceId, `${field}.correctChoiceId`, 200);
+    if (correctChoiceId !== undefined) parsed.correctChoiceId = correctChoiceId;
+    if (q.choices !== undefined) {
+      parsed.choices = parseArray(q.choices, `${field}.choices`, 20).map((choice, choiceIndex) => {
+        const choiceField = `${field}.choices[${choiceIndex}]`;
+        if (!choice || typeof choice !== 'object' || Array.isArray(choice)) {
+          throw new HttpError(400, `${choiceField} が不正です。`);
+        }
+        const c = choice as Record<string, unknown>;
+        return {
+          id: requiredString(c.id, `${choiceField}.id`, 200, false),
+          label: requiredString(c.label, `${choiceField}.label`, 500),
+          text: requiredString(c.text, `${choiceField}.text`, 10_000),
+        };
+      });
+    }
+    if (q.scoringRubric !== undefined) {
+      parsed.scoringRubric = parseArray(q.scoringRubric, `${field}.scoringRubric`, 50).map(
+        (rubric, rubricIndex) => {
+          const rubricField = `${field}.scoringRubric[${rubricIndex}]`;
+          if (!rubric || typeof rubric !== 'object' || Array.isArray(rubric)) {
+            throw new HttpError(400, `${rubricField} が不正です。`);
+          }
+          const r = rubric as Record<string, unknown>;
+          return {
+            point: requiredString(r.point, `${rubricField}.point`, 1_000, false),
+            weight: finiteNumber(r.weight, `${rubricField}.weight`, 0, 1000),
+          };
+        },
+      );
+    }
+    return parsed;
+  });
+}
+
+export function parseUserAnswers(value: unknown): Record<string, string> {
+  const raw = parseRecord(value, 'userAnswers');
+  const entries = Object.entries(raw);
+  if (entries.length > 500) {
+    throw new HttpError(400, 'userAnswers が多すぎます。');
+  }
+  const answers: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const [key, answer] of entries) {
+    if (
+      key.length > 200 ||
+      typeof answer !== 'string' ||
+      answer.length > 30_000 ||
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype'
+    ) {
+      throw new HttpError(400, `userAnswers.${key} が不正です。`);
+    }
+    answers[key] = answer;
+  }
+  return answers;
 }
 
 export function parsePageImages(value: unknown): PageImageData[] | undefined {
