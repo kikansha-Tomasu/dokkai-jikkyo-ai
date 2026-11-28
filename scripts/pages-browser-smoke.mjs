@@ -219,11 +219,16 @@ async function main() {
         Boolean(expectedApiOrigin) &&
         url.origin === expectedApiOrigin &&
         url.pathname.endsWith('/api/health');
+      const isApiRequest = (url) =>
+        url.pathname.startsWith('/api/') ||
+        (Boolean(expectedApiOrigin) &&
+          url.origin === expectedApiOrigin &&
+          /(^|\/)api\//.test(url.pathname));
       const healthExpected = !expectDemo && Boolean(expectedApiOrigin);
       page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
       page.on('request', (request) => {
         const url = new URL(request.url());
-        if (url.pathname.startsWith('/api/')) apiRequests.push(request.url());
+        if (isApiRequest(url)) apiRequests.push(request.url());
       });
       page.on('response', (response) => {
         const url = new URL(response.url());
@@ -275,9 +280,15 @@ async function main() {
           explicitExpectedApiOrigin || localApiBaseUrl || 'missing',
         );
         if (expectedApiOrigin) {
+          const connectSources = (
+            cspContent?.match(/(?:^|;)\s*connect-src\s+([^;]*)/i)?.[1] ?? ''
+          )
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean);
           check(
             'meta CSP allows the configured API origin',
-            Boolean(cspContent?.includes(expectedApiOrigin)),
+            connectSources.includes(expectedApiOrigin),
             expectedApiOrigin,
           );
         }
