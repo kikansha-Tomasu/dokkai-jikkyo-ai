@@ -132,6 +132,12 @@ function isConfiguredApiRequest(url, origin, basePath, pageOrigin = '') {
 const configuredBase = process.env.PAGES_BASE_PATH || '/dokkai-jikkyo-ai/';
 const normalizedBase = configuredBase.startsWith('/') ? configuredBase : `/${configuredBase}`;
 let pathPrefix = normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`;
+// Optional: serve an already-built directory instead of rebuilding. The deploy
+// gate uses this to validate the exact bytes it is about to upload. This
+// directory is never deleted by the smoke.
+const distDir = process.env.PAGES_DIST_DIR?.trim()
+  ? path.resolve(process.env.PAGES_DIST_DIR)
+  : '';
 
 const failures = [];
 const check = (name, ok, detail = '') => {
@@ -217,6 +223,7 @@ async function listen(server) {
 
 async function main() {
   let outDir;
+  let temporaryOutDir = false;
   let server;
   let apiServer;
   let origin;
@@ -230,6 +237,19 @@ async function main() {
       pathPrefix = parsed.pathname;
       process.env.PAGES_BASE_PATH = pathPrefix;
       navigationUrl = parsed.toString();
+    } else if (distDir) {
+      if (!fs.existsSync(distDir) || !fs.statSync(distDir).isDirectory()) {
+        throw new Error(`PAGES_DIST_DIR is not a directory — ${distDir}`);
+      }
+      if (!expectDemo && !localApiBaseUrl && !explicitExpectedApiOrigin) {
+        throw new Error(
+          'PAGES_DIST_DIR in connect_api mode needs PAGES_API_BASE_URL or PAGES_EXPECTED_API_ORIGIN; omit PAGES_DIST_DIR to rebuild against a local fake API',
+        );
+      }
+      outDir = distDir;
+      server = createServer(outDir);
+      origin = await listen(server);
+      navigationUrl = `${origin}${pathPrefix}`;
     } else {
       if (!expectDemo && !localApiBaseUrl) {
         apiServer = createFakeApiServer();
@@ -237,6 +257,7 @@ async function main() {
         if (!explicitExpectedApiOrigin) expectedApiOrigin = apiOrigin(localApiBaseUrl);
       }
       outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dokkai-pages-browser-'));
+      temporaryOutDir = true;
       server = createServer(outDir);
       const npmCli = [
         process.env.npm_execpath,
@@ -461,7 +482,7 @@ async function main() {
       instance.closeAllConnections?.();
       await new Promise((resolve) => instance.close(() => resolve()));
     }
-    if (outDir) {
+    if (temporaryOutDir) {
       try {
         fs.rmSync(outDir, { recursive: true, force: true });
       } catch (err) {

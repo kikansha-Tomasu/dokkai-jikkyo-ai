@@ -92,6 +92,22 @@ jobs:
           VITE_STATIC_HOST: 'true'
           VITE_API_BASE_URL: ${{ inputs.api_mode == 'connect_api' && vars.VITE_API_BASE_URL || '' }}
 
+      # Run the real browser smoke before publishing. A failure here stops the
+      # job before upload/deploy, so a bad build cannot become the live artifact.
+      # browser_demo validates the exact dist bytes that will be uploaded.
+      # connect_api rebuilds against a local fake API, so no real key or
+      # external API call is needed for the pre-publish gate.
+      - name: Install Chromium for pre-publish smoke
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Verify Pages build before publishing
+        env:
+          PAGES_BASE_PATH: ${{ vars.PAGES_BASE_PATH || format('/{0}/', github.event.repository.name) }}
+          PAGES_REQUIRE_BROWSER: '1'
+          PAGES_EXPECT_DEMO: ${{ inputs.api_mode == 'browser_demo' && '1' || '0' }}
+          PAGES_DIST_DIR: ${{ inputs.api_mode == 'browser_demo' && 'dist' || '' }}
+        run: npm run test:pages-browser
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
