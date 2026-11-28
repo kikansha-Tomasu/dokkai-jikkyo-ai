@@ -50,39 +50,83 @@ function cspSourceAllowsOrigin(source, origin, pageOrigin = '') {
     .replace(/^['"]|['"]$/g, '')
     .toLowerCase()
     .replace(/\/+$/, '');
-  const expected = origin.toLowerCase().replace(/\/+$/, '');
   if (!token || token === 'none') return false;
   if (token === '*') return true;
   if (token === 'self') {
     try {
-      return new URL(pageOrigin).origin.toLowerCase() === expected;
+      return new URL(pageOrigin).origin.toLowerCase() === origin.toLowerCase();
     } catch {
       return false;
     }
   }
   let expectedUrl;
   try {
-    expectedUrl = new URL(expected);
+    expectedUrl = new URL(origin);
   } catch {
     return false;
   }
-  if (token === `${expectedUrl.protocol}//*`) return true;
-  if (token === expectedUrl.protocol.slice(0, -1) + ':') return true;
-  if (token.includes('*')) {
-    const pattern = token
-      .split('*')
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-      .join('.*');
-    return new RegExp(`^${pattern}$`).test(expected);
+  const expectedScheme = expectedUrl.protocol.slice(0, -1);
+  const expectedHost = expectedUrl.hostname.toLowerCase();
+  const expectedPort = expectedUrl.port || (expectedScheme === 'https' ? '443' : '80');
+  let pageScheme = '';
+  try {
+    if (pageOrigin) pageScheme = new URL(pageOrigin).protocol.slice(0, -1);
+  } catch {
+    pageScheme = '';
   }
-  return token === expected;
+
+  if (token === `${expectedScheme}:`) return true;
+
+  const matchesAuthority = (authority) => {
+    let hostPattern = authority;
+    let portPattern = '';
+    const portMatch = authority.match(/^(\[[^\]]+\]|[^:]+):(\*|\d+)$/);
+    if (portMatch) {
+      hostPattern = portMatch[1];
+      portPattern = portMatch[2];
+    }
+    if (portPattern && portPattern !== '*' && Number(portPattern) !== Number(expectedPort)) {
+      return false;
+    }
+    if (hostPattern === '*') return true;
+    if (hostPattern.startsWith('*.')) {
+      const suffix = hostPattern.slice(2);
+      return expectedHost === suffix || expectedHost.endsWith(`.${suffix}`);
+    }
+    // CSP only permits '*' as a whole-label prefix/suffix; reject other wildcards.
+    if (hostPattern.includes('*')) return false;
+    return hostPattern === expectedHost;
+  };
+
+  // A path-restricted source is not an origin-wide allowance. The generated
+  // Pages CSP only emits origins, so reject path components instead of guessing.
+  const withScheme = token.match(/^([a-z][a-z0-9+.-]*):\/\/([^/]+)$/);
+  if (withScheme) {
+    if (withScheme[1] !== expectedScheme) return false;
+    return matchesAuthority(withScheme[2]);
+  }
+  // Without a scheme, CSP matches the protected document's scheme.
+  if (!token.includes('/')) {
+    if (!pageScheme || pageScheme !== expectedScheme) return false;
+    return matchesAuthority(token);
+  }
+  return false;
 }
 
-function isConfiguredApiRequest(url, origin, basePath) {
-  if (url.pathname.startsWith('/api/')) return true;
+function hasApiPathSegment(pathname) {
+  return /(^|\/)api(?:\/|$)/.test(pathname);
+}
+
+function isConfiguredApiRequest(url, origin, basePath, pageOrigin = '') {
+  // A static Pages origin can never serve /api; catch same-origin calls in any
+  // mode without treating unrelated third-party assets as API traffic.
+  if (pageOrigin && url.origin === pageOrigin && hasApiPathSegment(url.pathname)) return true;
   if (!origin || url.origin !== origin) return false;
-  if (basePath) return url.pathname.startsWith(`${basePath}/api/`);
-  return /(^|\/)api\//.test(url.pathname);
+  if (basePath) {
+    const prefix = `${basePath.replace(/\/+$/, '')}/api`;
+    return url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
+  }
+  return hasApiPathSegment(url.pathname);
 }
 
 const configuredBase = process.env.PAGES_BASE_PATH || '/dokkai-jikkyo-ai/';
@@ -274,7 +318,7 @@ async function main() {
         url.origin === expectedApiOrigin &&
         url.pathname.endsWith('/api/health');
       const isApiRequest = (url) =>
-        isConfiguredApiRequest(url, expectedApiOrigin, configuredApiPath);
+        isConfiguredApiRequest(url, expectedApiOrigin, configuredApiPath, origin);
       const healthExpected = !expectDemo && Boolean(expectedApiOrigin);
       page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
       page.on('request', (request) => {
