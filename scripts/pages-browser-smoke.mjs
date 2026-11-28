@@ -31,6 +31,36 @@ let expectedApiOrigin = explicitExpectedApiOrigin
   ? apiOrigin(explicitExpectedApiOrigin)
   : apiOrigin(localApiBaseUrl);
 const invalidExplicitExpectedApiOrigin = Boolean(explicitExpectedApiOrigin) && !expectedApiOrigin;
+
+// CSP source expressions can permit an origin without being byte-identical to
+// it (trailing slash, case, wildcard). Compare what the browser would allow.
+function cspSourceAllowsOrigin(source, origin) {
+  const token = source
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .toLowerCase()
+    .replace(/\/+$/, '');
+  const expected = origin.toLowerCase().replace(/\/+$/, '');
+  if (!token || token === 'none') return false;
+  if (token === '*') return true;
+  let expectedUrl;
+  try {
+    expectedUrl = new URL(expected);
+  } catch {
+    return false;
+  }
+  if (token === `${expectedUrl.protocol}//*`) return true;
+  if (token === expectedUrl.protocol.slice(0, -1) + ':') return true;
+  if (token.includes('*')) {
+    const pattern = token
+      .split('*')
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*');
+    return new RegExp(`^${pattern}$`).test(expected);
+  }
+  return token === expected;
+}
+
 const configuredBase = process.env.PAGES_BASE_PATH || '/dokkai-jikkyo-ai/';
 const normalizedBase = configuredBase.startsWith('/') ? configuredBase : `/${configuredBase}`;
 let pathPrefix = normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`;
@@ -221,7 +251,8 @@ async function main() {
         url.pathname.endsWith('/api/health');
       const isApiRequest = (url) =>
         url.pathname.startsWith('/api/') ||
-        (Boolean(expectedApiOrigin) &&
+        (!expectDemo &&
+          Boolean(expectedApiOrigin) &&
           url.origin === expectedApiOrigin &&
           /(^|\/)api\//.test(url.pathname));
       const healthExpected = !expectDemo && Boolean(expectedApiOrigin);
@@ -288,7 +319,7 @@ async function main() {
             .filter(Boolean);
           check(
             'meta CSP allows the configured API origin',
-            connectSources.includes(expectedApiOrigin),
+            connectSources.some((source) => cspSourceAllowsOrigin(source, expectedApiOrigin)),
             expectedApiOrigin,
           );
         }
