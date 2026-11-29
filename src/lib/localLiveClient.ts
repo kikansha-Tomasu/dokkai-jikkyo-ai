@@ -149,7 +149,9 @@ export class LocalLiveTutorClient {
   private state: LiveConnectionState = 'disconnected';
   private muted = false;
   private disposed = false;
+  private connectGen = 0;
   private turnSeq = 0;
+  private settleActiveSpeech: (() => void) | null = null;
 
   // Web Audio microphone pipeline
   private mediaStream: MediaStream | null = null;
@@ -186,9 +188,15 @@ export class LocalLiveTutorClient {
     micReady: boolean;
     modelLabel: string;
   }> {
+    // Clean up any existing pipeline before starting a new connection generation
+    if (this.mediaStream || this.captureCtx) {
+      await this.disconnect();
+    }
+    const gen = ++this.connectGen;
     this.disposed = false;
     this.params = params;
     this.muted = false;
+    this.isTranscribing = false;
     this.resetCaptureBuffers();
     this.setState('connecting');
     this.callbacks.onNotice?.(null);
@@ -198,8 +206,8 @@ export class LocalLiveTutorClient {
       warmupLocalSttRequest();
     }
 
-    const micReady = await this.startMicrophonePipeline();
-    if (this.disposed) {
+    const micReady = await this.startMicrophonePipeline(gen);
+    if (this.disposed || gen !== this.connectGen) {
       return { micReady: false, modelLabel: 'ローカルライブ通話' };
     }
 
@@ -216,7 +224,7 @@ export class LocalLiveTutorClient {
     return { micReady, modelLabel };
   }
 
-  private async startMicrophonePipeline(): Promise<boolean> {
+  private async startMicrophonePipeline(gen: number): Promise<boolean> {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       return false;
     }
@@ -236,7 +244,7 @@ export class LocalLiveTutorClient {
         video: false,
       });
 
-      if (this.disposed) {
+      if (this.disposed || gen !== this.connectGen) {
         stream.getTracks().forEach((t) => t.stop());
         return false;
       }
@@ -253,7 +261,7 @@ export class LocalLiveTutorClient {
       if (ctx.state === 'suspended') {
         await ctx.resume().catch(() => undefined);
       }
-      if (this.disposed) {
+      if (this.disposed || gen !== this.connectGen) {
         stream.getTracks().forEach((t) => t.stop());
         void ctx.close().catch(() => undefined);
         return false;
@@ -266,7 +274,7 @@ export class LocalLiveTutorClient {
       const captureSampleRate = ctx.sampleRate;
 
       processor.onaudioprocess = (ev) => {
-        if (this.disposed) return;
+        if (this.disposed || gen !== this.connectGen) return;
         const input = ev.inputBuffer.getChannelData(0);
         this.processMicFrame(input, captureSampleRate);
       };
@@ -409,6 +417,7 @@ export class LocalLiveTutorClient {
       return;
     }
 
+    const gen = this.connectGen;
     this.isTranscribing = true;
     this.callbacks.onUserInterimTranscript('音声を認識中...');
 
@@ -420,7 +429,7 @@ export class LocalLiveTutorClient {
         language,
       });
 
-      if (this.disposed) return;
+      if (this.disposed || gen !== this.connectGen) return;
 
       const text = result.text.trim();
       if (!text) {
@@ -504,8 +513,13 @@ export class LocalLiveTutorClient {
         const finish = () => {
           if (settled) return;
           settled = true;
+          if (this.settleActiveSpeech === finish) {
+            this.settleActiveSpeech = null;
+          }
           resolve();
         };
+        this.settleActiveSpeech?.();
+        this.settleActiveSpeech = finish;
 
         void speakCommentary(answer.reply, {
           rate: 1.04,
@@ -552,6 +566,7 @@ export class LocalLiveTutorClient {
     if (this.state === 'speaking' || this.state === 'thinking') {
       this.turnSeq += 1;
       stopSpeaking();
+      this.settleActiveSpeech?.();
       this.callbacks.onAiLevel(0);
       this.callbacks.onAiInterimTranscript('');
       this.setState('listening');
@@ -588,8 +603,10 @@ export class LocalLiveTutorClient {
   }
 
   public async disconnect(): Promise<void> {
+    this.connectGen += 1;
     this.disposed = true;
     this.turnSeq += 1;
+    this.settleActiveSpeech?.();
     this.resetCaptureBuffers();
 
     if (this.fallbackRec) {

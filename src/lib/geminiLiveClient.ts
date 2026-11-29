@@ -103,6 +103,21 @@ export class GeminiLiveTutorClient {
   }): Promise<{ model: GeminiLiveModelId }> {
     const generation = ++this.connectGeneration;
     this.isDisconnecting = false;
+    // Tear down any previous mic or socket before opening a new connection
+    if (this.mic) {
+      const prevMic = this.mic;
+      this.mic = null;
+      void prevMic.stop();
+    }
+    if (this.liveSession) {
+      const prevSession = this.liveSession;
+      this.liveSession = null;
+      try {
+        prevSession.close();
+      } catch {
+        // ignore
+      }
+    }
     this.userTranscriptBuffer = '';
     this.aiTranscriptBuffer = '';
     this.lastCitedStep = undefined;
@@ -207,15 +222,17 @@ export class GeminiLiveTutorClient {
         config: liveConfig as never,
         callbacks: {
           onopen: () => {
-            if (!this.isDisconnecting) {
+            if (!isStale()) {
               this.callbacks.onStateChange('listening');
             }
           },
           onmessage: (msg: LiveServerMessage) => {
-            this.handleServerMessage(msg);
+            if (!isStale()) {
+              this.handleServerMessage(msg);
+            }
           },
           onerror: (err: ErrorEvent) => {
-            if (!this.isDisconnecting) {
+            if (!isStale()) {
               this.callbacks.onError(
                 err.message || 'Gemini Live WebSocket 通信でエラーが発生しました。',
               );
@@ -223,7 +240,7 @@ export class GeminiLiveTutorClient {
             }
           },
           onclose: () => {
-            if (!this.isDisconnecting) {
+            if (!isStale()) {
               this.flushPendingTurn();
               this.callbacks.onStateChange('disconnected');
             }
@@ -246,7 +263,7 @@ export class GeminiLiveTutorClient {
       // 3. Start streaming 16kHz PCM microphone audio to Gemini Live
       await mic.start({
         onChunkBase64: (base64Pcm) => {
-          if (!this.liveSession || this.isDisconnecting) return;
+          if (isStale() || !this.liveSession) return;
           try {
             this.liveSession.sendRealtimeInput({
               audio: {
@@ -258,7 +275,9 @@ export class GeminiLiveTutorClient {
             // Socket may be closing
           }
         },
-        onLevel: (lvl) => this.callbacks.onMicLevel(lvl),
+        onLevel: (lvl) => {
+          if (!isStale()) this.callbacks.onMicLevel(lvl);
+        },
       });
 
       if (isStale()) {
@@ -268,7 +287,10 @@ export class GeminiLiveTutorClient {
       return { model };
     } catch (err) {
       if (generation !== this.connectGeneration) {
-        // A disconnect (or newer connect) already owns cleanup and UI state.
+        // A disconnect (or newer connect) already owns UI state; stop our own mic if not already stopped.
+        if (!(err instanceof LiveConnectCancelledError)) {
+          await mic.stop().catch(() => undefined);
+        }
         throw err;
       }
       await this.disconnect();

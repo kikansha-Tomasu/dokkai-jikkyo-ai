@@ -231,6 +231,7 @@ export class PcmMicCapture {
   private legacyNode: ScriptProcessorNode | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private muted = false;
+  private stopped = false;
 
   async start(callbacks: {
     onChunkBase64: (base64Pcm16k: string) => void;
@@ -240,69 +241,104 @@ export class PcmMicCapture {
       throw new Error('このブラウザはマイク音声入力（getUserMedia）に対応していません。');
     }
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: false,
-    });
+    this.stopped = false;
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
 
-    this.ctx = new AudioContext();
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
-    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
 
-    const sampleRate = this.ctx.sampleRate;
-    this.sourceNode = this.ctx.createMediaStreamSource(this.stream);
-
-    const handleFloatChunk = (samples: Float32Array) => {
-      if (this.muted) {
-        callbacks.onLevel?.(0);
+      if (this.stopped) {
+        for (const track of stream.getTracks()) track.stop();
         return;
       }
-      callbacks.onLevel?.(computeRmsLevel(samples));
-      const pcm16 = downsampleTo16k(samples, sampleRate);
-      if (pcm16.length > 0) {
-        callbacks.onChunkBase64(pcmInt16ToBase64(pcm16));
-      }
-    };
+      this.stream = stream;
 
-    if (this.ctx.audioWorklet) {
-      const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
-      const workletUrl = URL.createObjectURL(blob);
-      try {
-        await this.ctx.audioWorklet.addModule(workletUrl);
-        this.workletNode = new AudioWorkletNode(this.ctx, 'pcm-capture-processor');
-        this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => {
-          handleFloatChunk(e.data);
-        };
-        this.sourceNode.connect(this.workletNode);
-        // Connect to a silent gain so AudioWorklet stays alive without mic loopback
-        const silentGain = this.ctx.createGain();
-        silentGain.gain.value = 0;
-        this.workletNode.connect(silentGain);
-        silentGain.connect(this.ctx.destination);
-        URL.revokeObjectURL(workletUrl);
+      ctx = new AudioContext();
+      this.ctx = ctx;
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      if (this.stopped) {
+        await this.stop();
         return;
-      } catch {
-        URL.revokeObjectURL(workletUrl);
       }
-    }
 
-    // Fallback: ScriptProcessorNode
-    this.legacyNode = this.ctx.createScriptProcessor(2048, 1, 1);
-    this.legacyNode.onaudioprocess = (e) => {
-      const channel = e.inputBuffer.getChannelData(0);
-      handleFloatChunk(new Float32Array(channel));
-    };
-    const silentGain = this.ctx.createGain();
-    silentGain.gain.value = 0;
-    this.sourceNode.connect(this.legacyNode);
-    this.legacyNode.connect(silentGain);
-    silentGain.connect(this.ctx.destination);
+      const sampleRate = ctx.sampleRate;
+      this.sourceNode = ctx.createMediaStreamSource(stream);
+
+      const handleFloatChunk = (samples: Float32Array) => {
+        if (this.stopped) return;
+        if (this.muted) {
+          callbacks.onLevel?.(0);
+          return;
+        }
+        callbacks.onLevel?.(computeRmsLevel(samples));
+        const pcm16 = downsampleTo16k(samples, sampleRate);
+        if (pcm16.length > 0) {
+          callbacks.onChunkBase64(pcmInt16ToBase64(pcm16));
+        }
+      };
+
+      if (ctx.audioWorklet) {
+        const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+        const workletUrl = URL.createObjectURL(blob);
+        try {
+          await ctx.audioWorklet.addModule(workletUrl);
+          URL.revokeObjectURL(workletUrl);
+          if (this.stopped || !this.ctx || !this.sourceNode) {
+            await this.stop();
+            return;
+          }
+          this.workletNode = new AudioWorkletNode(this.ctx, 'pcm-capture-processor');
+          this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => {
+            handleFloatChunk(e.data);
+          };
+          this.sourceNode.connect(this.workletNode);
+          // Connect to a silent gain so AudioWorklet stays alive without mic loopback
+          const silentGain = this.ctx.createGain();
+          silentGain.gain.value = 0;
+          this.workletNode.connect(silentGain);
+          silentGain.connect(this.ctx.destination);
+          return;
+        } catch {
+          URL.revokeObjectURL(workletUrl);
+          if (this.stopped || !this.ctx || !this.sourceNode) {
+            await this.stop();
+            return;
+          }
+        }
+      }
+
+      // Fallback: ScriptProcessorNode
+      this.legacyNode = this.ctx.createScriptProcessor(2048, 1, 1);
+      this.legacyNode.onaudioprocess = (e) => {
+        const channel = e.inputBuffer.getChannelData(0);
+        handleFloatChunk(new Float32Array(channel));
+      };
+      const silentGain = this.ctx.createGain();
+      silentGain.gain.value = 0;
+      this.sourceNode.connect(this.legacyNode);
+      this.legacyNode.connect(silentGain);
+      silentGain.connect(this.ctx.destination);
+    } catch (err) {
+      if (stream && stream !== this.stream) {
+        for (const track of stream.getTracks()) track.stop();
+      }
+      if (ctx && ctx !== this.ctx) {
+        await ctx.close().catch(() => undefined);
+      }
+      await this.stop();
+      throw err;
+    }
   }
 
   setMuted(muted: boolean): void {
@@ -310,6 +346,7 @@ export class PcmMicCapture {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     try {
       this.workletNode?.disconnect();
       this.legacyNode?.disconnect();

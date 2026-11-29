@@ -28,15 +28,31 @@ async function ensureModel(modelPath) {
   if (!fs.existsSync(modelPath)) {
     throw new Error(`Model file not found: ${modelPath}`);
   }
+  if (loadedContext) {
+    await loadedContext.dispose?.().catch(() => {});
+    loadedContext = null;
+  }
+  if (loadedModel) {
+    await loadedModel.dispose?.().catch(() => {});
+    loadedModel = null;
+  }
+  loadedModelPath = '';
+
   const t0 = Date.now();
   const label = path.basename(modelPath).replace(/\.gguf$/i, '');
   process.stderr.write(`[Local LLM Worker] Loading ${label}...\n`);
 
-  const llama = await getLlama();
+  const llama = llamaInstance || (await getLlama());
   const devices = await llama.getGpuDeviceNames().catch(() => []);
   gpuDevice = devices[0] || (llama.gpu ? String(llama.gpu) : 'CPU');
   const model = await llama.loadModel({ modelPath, gpuLayers: 'max' });
-  const context = await model.createContext({ contextSize: 4096, flashAttention: false });
+  let context;
+  try {
+    context = await model.createContext({ contextSize: 4096, flashAttention: false });
+  } catch (err) {
+    await model.dispose?.().catch(() => {});
+    throw err;
+  }
 
   llamaInstance = llama;
   loadedModel = model;

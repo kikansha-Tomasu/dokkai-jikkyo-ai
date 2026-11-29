@@ -28,10 +28,11 @@ export function estimateSkewAngleDeg(
 ): number {
   if (width < 40 || height < 40) return 0;
 
-  // Downsample to a fast analysis grid (~160px wide)
+  // Downsample to a fast analysis grid (~160px wide) without ever indexing out of bounds
   const step = Math.max(1, Math.floor(Math.max(width, height) / 160));
-  const sw = Math.max(16, Math.floor(width / step));
-  const sh = Math.max(16, Math.floor(height / step));
+  const sw = Math.floor(width / step);
+  const sh = Math.floor(height / step);
+  if (sw < 4 || sh < 4) return 0;
 
   // Build binary ink mask (dark pixels relative to mean)
   let sum = 0;

@@ -94,23 +94,29 @@ def _decode_wav_to_16k_float32(wav_bytes: bytes):
         raise ValueError(f"Unsupported WAV sample rate: {sr}")
 
     arr = np.asarray(data)
-    if arr.ndim == 2:
-        arr = arr.mean(axis=1)
-
-    duration_sec = len(arr) / float(sr)
-    # Cap duration before resampling: target_len is derived from the header and
+    num_frames = arr.shape[0]
+    duration_sec = num_frames / float(sr)
+    # Cap duration before normalizing/resampling: target_len is derived from the header and
     # must never be allowed to drive an unbounded np.linspace/np.interp.
     if duration_sec > 30:
         raise ValueError("Audio is too long (max 30 seconds)")
     max_source_samples = 192000 * 30
-    if len(arr) > max_source_samples:
+    if num_frames > max_source_samples:
         raise ValueError("Audio has too many samples")
 
+    # Normalize integer PCM using original dtype BEFORE downmixing stereo to mono
+    # (arr.mean(axis=1) promotes int16 -> float64 while keeping [-32768, 32767] scale).
     if np.issubdtype(arr.dtype, np.integer):
-        max_val = float(np.iinfo(arr.dtype).max)
-        arr = arr.astype(np.float32) / max(1.0, max_val)
+        info = np.iinfo(arr.dtype)
+        if arr.dtype == np.uint8:
+            arr = (arr.astype(np.float32) - 128.0) / 128.0
+        else:
+            arr = arr.astype(np.float32) / max(1.0, float(info.max))
     else:
         arr = arr.astype(np.float32)
+
+    if arr.ndim == 2:
+        arr = arr.mean(axis=1, dtype=np.float32)
 
     arr = np.clip(arr, -1.0, 1.0)
 

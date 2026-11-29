@@ -61,4 +61,12 @@ describe('imageEnhancer', () => {
     }
     expect(estimateSkewAngleDeg(straight, w, h)).toBe(0);
   });
+
+  it('does not produce NaN on extreme aspect ratios (>10:1)', () => {
+    const w = 3200;
+    const h = 100;
+    const banner = new Uint8ClampedArray(w * h).fill(240);
+    const deg = estimateSkewAngleDeg(banner, w, h);
+    expect(Number.isFinite(deg)).toBe(true);
+  });
 });
