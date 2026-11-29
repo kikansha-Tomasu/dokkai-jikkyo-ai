@@ -140,6 +140,7 @@ function ensureWorker(): Promise<void> {
     });
 
     proc.on('exit', (code) => {
+      rl.close();
       const reason = `Local OCR worker exited (code=${code ?? 'null'})`;
       clearTimeout(bootTimer);
       if (!settled) {
@@ -155,6 +156,7 @@ function ensureWorker(): Promise<void> {
     });
 
     proc.on('error', (err) => {
+      rl.close();
       clearTimeout(bootTimer);
       if (!settled) {
         settled = true;

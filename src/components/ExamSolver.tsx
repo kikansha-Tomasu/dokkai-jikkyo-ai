@@ -303,8 +303,15 @@ export const ExamSolver: React.FC<ExamSolverProps> = ({
                               const end = start + tok.kanji.length;
                               if (pos >= 0) cursor = end;
                               const matchedMark = blockMarks.find((m) => {
-                                const mIdx = block.text.indexOf(m.quote);
-                                return mIdx >= 0 && mIdx < end && mIdx + m.quote.length > start;
+                                if (!m.quote) return false;
+                                let searchFrom = 0;
+                                while (searchFrom < block.text.length) {
+                                  const mIdx = block.text.indexOf(m.quote, searchFrom);
+                                  if (mIdx < 0) return false;
+                                  if (mIdx < end && mIdx + m.quote.length > start) return true;
+                                  searchFrom = mIdx + 1;
+                                }
+                                return false;
                               });
                               const showLabelBadge =
                                 tok.underlineLabel && tok.underlineLabel !== arr[i - 1]?.underlineLabel;

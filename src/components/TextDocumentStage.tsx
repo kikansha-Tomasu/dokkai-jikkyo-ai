@@ -102,6 +102,8 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
   const passageSectionRef = useRef<HTMLElement | null>(null);
   const verticalScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
+  const lastVerticalChildLeftRef = useRef<number | null>(null);
+  const passageAnchorIdsRef = useRef<Set<string>>(new Set());
 
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [passageClipRect, setPassageClipRect] = useState<Rect | null>(null);
@@ -232,6 +234,11 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
     }
 
     // 1. Measure all annotation anchor bounding rects relative to the SVG padding-box origin
+    lastVerticalChildLeftRef.current =
+      vEl && vEl.firstElementChild
+        ? vEl.firstElementChild.getBoundingClientRect().left - vEl.getBoundingClientRect().left
+        : null;
+    const inPassageIds = new Set<string>();
     const buckets = new Map<string, { rects: Rect[]; direction: WritingDirection }>();
     const nodes = container.querySelectorAll<HTMLElement>('[data-anchor-ids]');
 
@@ -239,6 +246,10 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
       const rawIds = node.dataset.anchorIds;
       if (!rawIds) return;
       const ids = rawIds.split(',').filter(Boolean);
+      const isInsideVerticalScroll = Boolean(vEl && vEl.contains(node));
+      if (isInsideVerticalScroll) {
+        for (const id of ids) inPassageIds.add(id);
+      }
       const dir: WritingDirection =
         node.dataset.dir === 'vertical' ? 'vertical' : 'horizontal';
       const clientRects = Array.from(node.getClientRects());
@@ -258,6 +269,7 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
         }
       }
     });
+    passageAnchorIdsRef.current = inPassageIds;
 
     const resolved = new Map<string, AnchorGeometry>();
     for (const [id, entry] of buckets) {
@@ -329,12 +341,48 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
     setReadingSegments(segs);
   }, [blockTextMap]);
 
-  // Smooth rAF-coalesced scroll handler so sliding vertical text moves marks at 60fps with zero lag!
+  // Smooth rAF-coalesced scroll handler: shifts cached passage coordinates by the measured horizontal
+  // scroll delta (1 DOM read) instead of re-running createRange()/getClientRects() across all text!
   const handleVerticalPassageScroll = useCallback(() => {
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = window.requestAnimationFrame(() => {
       scrollRafRef.current = null;
-      measureAnchorsAndTrack();
+      const vEl = verticalScrollRef.current;
+      const childLeft =
+        vEl && vEl.firstElementChild
+          ? vEl.firstElementChild.getBoundingClientRect().left - vEl.getBoundingClientRect().left
+          : null;
+      if (childLeft === null || lastVerticalChildLeftRef.current === null) {
+        measureAnchorsAndTrack();
+        return;
+      }
+      const dx = childLeft - lastVerticalChildLeftRef.current;
+      if (Math.abs(dx) < 0.25) return;
+      lastVerticalChildLeftRef.current = childLeft;
+
+      const inPassage = passageAnchorIdsRef.current;
+      if (inPassage.size > 0) {
+        setGeometryMap((prev) => {
+          const next = new Map(prev);
+          for (const id of inPassage) {
+            const geom = prev.get(id);
+            if (!geom) continue;
+            next.set(id, {
+              ...geom,
+              rects: geom.rects.map((r) => ({ ...r, x: r.x + dx })),
+              unionRect: { ...geom.unionRect, x: geom.unionRect.x + dx },
+            });
+          }
+          return next;
+        });
+      }
+      setReadingSegments((prev) =>
+        prev.map((seg) =>
+          seg.direction === 'vertical'
+            ? { ...seg, x1: seg.x1 + dx, x2: seg.x2 + dx }
+            : seg,
+        ),
+      );
     });
   }, [measureAnchorsAndTrack]);
 
@@ -379,6 +427,7 @@ export const TextDocumentStage: React.FC<TextDocumentStageProps> = ({
       window.clearTimeout(timer);
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
       }
       ro.disconnect();
     };

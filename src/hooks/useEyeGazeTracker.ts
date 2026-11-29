@@ -381,11 +381,26 @@ export function useEyeGazeTracker({
               };
       }
 
-      setResult({
-        primary: pState,
-        comparisonFast: fState,
-        annotationProgress: pState?.annotationProgress ?? null,
-        stepKey,
+      setResult((prev) => {
+        const nextMap = pState?.annotationProgress ?? null;
+        let stableProgress = nextMap;
+        if (prev.annotationProgress && nextMap && prev.annotationProgress.size === nextMap.size) {
+          let identical = true;
+          for (const [k, v] of nextMap) {
+            const pv = prev.annotationProgress.get(k);
+            if (pv === undefined || Math.abs(pv - v) > 1e-4) {
+              identical = false;
+              break;
+            }
+          }
+          if (identical) stableProgress = prev.annotationProgress;
+        }
+        return {
+          primary: pState,
+          comparisonFast: fState,
+          annotationProgress: stableProgress,
+          stepKey,
+        };
       });
 
       const isDone = sync ? sync.audioFinished && normP >= 0.999 : normP >= 0.999;

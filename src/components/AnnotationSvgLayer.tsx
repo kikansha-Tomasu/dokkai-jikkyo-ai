@@ -60,80 +60,75 @@ const ALL_COLORS: AnnotationColor[] = ['crimson', 'cobalt', 'emerald', 'amber', 
 const BLACK_INK_ACTIVE = '#14171C';
 const BLACK_INK_COMPLETED = '#2D333D';
 
-export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
-  width,
-  height,
-  fitContainer = false,
-  items,
-  dimInactive,
-  inkMode,
-  editMode = false,
-  passageClipRect = null,
-  passageBounds = null,
-  eyeGaze = null,
-  comparisonEyeGaze = null,
-  eyeSpeedLabel,
-  onSelectStep,
-  onMoveAnnotation,
-}) => {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [dragState, setDragState] = useState<{
-    annotationId: string;
-    startX: number;
-    startY: number;
-    dx: number;
-    dy: number;
-  } | null>(null);
+interface AnnotationMarksGroupProps {
+  width: number;
+  height: number;
+  items: ResolvedVisualAnnotation[];
+  dimInactive: boolean;
+  isExamBlack: boolean;
+  editMode: boolean;
+  passageClipRect: Rect | null;
+  passageBounds: Rect | null;
+  onSelectStep?: (stepNumber: number, annotationId: string) => void;
+  onMoveAnnotation?: (annotationId: string, dxPx: number, dyPx: number) => void;
+}
 
-  const isExamBlack = inkMode === 'exam_black';
+const AnnotationMarksGroup: React.FC<AnnotationMarksGroupProps> = React.memo(
+  ({
+    width,
+    height,
+    items,
+    dimInactive,
+    isExamBlack,
+    editMode,
+    passageClipRect,
+    passageBounds,
+    onSelectStep,
+    onMoveAnnotation,
+  }) => {
+    const [hoveredId, setHoveredId] = useState<string | null>(null);
+    const [dragState, setDragState] = useState<{
+      annotationId: string;
+      startX: number;
+      startY: number;
+      dx: number;
+      dy: number;
+    } | null>(null);
 
-  // Track all non-connector marked quotes per blockId so arrow/relation endpoints that overlap
-  // existing underlines/boxes/circles NEVER draw redundant frames on top!
-  const markedQuotesByBlock = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const it of items) {
-      if (it.annotation.kind === 'arrow' || it.annotation.kind === 'relation') continue;
-      if ((it.drawProgress ?? 1) <= 0.005) continue;
-      const bId = it.annotation.target.blockId;
-      const q = it.annotation.target.quote?.trim();
-      if (bId && q) {
-        const arr = map.get(bId) ?? [];
-        arr.push(q);
-        map.set(bId, arr);
+    // Track all non-connector marked quotes per blockId so arrow/relation endpoints that overlap
+    // existing underlines/boxes/circles NEVER draw redundant frames on top!
+    const markedQuotesByBlock = useMemo(() => {
+      const map = new Map<string, string[]>();
+      for (const it of items) {
+        if (it.annotation.kind === 'arrow' || it.annotation.kind === 'relation') continue;
+        if ((it.drawProgress ?? 1) <= 0.005) continue;
+        const bId = it.annotation.target.blockId;
+        const q = it.annotation.target.quote?.trim();
+        if (bId && q) {
+          const arr = map.get(bId) ?? [];
+          arr.push(q);
+          map.set(bId, arr);
+        }
       }
-    }
-    return map;
-  }, [items]);
+      return map;
+    }, [items]);
 
-  // Paint active / highlighted / hovered marks cleanly on top (with precomputed original index)
-  const orderedItems = useMemo(() => {
-    return items
-      .map((item, origIdx) => ({ item, origIdx }))
-      .sort((a, b) => {
-        const aPri =
-          a.item.annotation.id === hoveredId ? 3 : a.item.isActive ? 2 : a.item.isHighlighted ? 1 : 0;
-        const bPri =
-          b.item.annotation.id === hoveredId ? 3 : b.item.isActive ? 2 : b.item.isHighlighted ? 1 : 0;
-        return aPri - bPri;
-      });
-  }, [items, hoveredId]);
+    // Paint active / highlighted / hovered marks cleanly on top (with precomputed original index)
+    const orderedItems = useMemo(() => {
+      return items
+        .map((item, origIdx) => ({ item, origIdx }))
+        .sort((a, b) => {
+          const aPri =
+            a.item.annotation.id === hoveredId ? 3 : a.item.isActive ? 2 : a.item.isHighlighted ? 1 : 0;
+          const bPri =
+            b.item.annotation.id === hoveredId ? 3 : b.item.isActive ? 2 : b.item.isHighlighted ? 1 : 0;
+          return aPri - bPri;
+        });
+    }, [items, hoveredId]);
 
-  if (width <= 0 || height <= 0) return null;
-
-  return (
-    <svg
-      className={
-        fitContainer
-          ? 'pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible'
-          : 'pointer-events-none absolute inset-0 z-20 overflow-visible'
-      }
-      width={fitContainer ? undefined : width}
-      height={fitContainer ? undefined : height}
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio={fitContainer ? 'none' : undefined}
-      aria-label="読解記号オーバーレイ"
-    >
-      <defs>
+    return (
+      <>
+        <defs>
         {/* Bold black pencil arrowheads */}
         <marker
           id="arrow-end-black"
@@ -312,7 +307,7 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
             transform={dragTransform}
             data-testid="exam-svg-mark"
             data-annotation-id={annotation.id}
-            data-ink-mode={inkMode}
+            data-ink-mode={isExamBlack ? 'exam_black' : 'review_color'}
             className={`pointer-events-auto transition-opacity duration-150 ${
               editMode
                 ? isDraggingThis
@@ -414,8 +409,58 @@ export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
           </g>
         );
       })}
+      </>
+    );
+  },
+);
+AnnotationMarksGroup.displayName = 'AnnotationMarksGroup';
 
-      {/* Smooth Continuous Eye-Gaze Indicator(s) (👁) */}
+export const AnnotationSvgLayer: React.FC<AnnotationSvgLayerProps> = ({
+  width,
+  height,
+  fitContainer = false,
+  items,
+  dimInactive,
+  inkMode,
+  editMode = false,
+  passageClipRect = null,
+  passageBounds = null,
+  eyeGaze = null,
+  comparisonEyeGaze = null,
+  eyeSpeedLabel,
+  onSelectStep,
+  onMoveAnnotation,
+}) => {
+  if (width <= 0 || height <= 0) return null;
+  const isExamBlack = inkMode === 'exam_black';
+
+  return (
+    <svg
+      className={
+        fitContainer
+          ? 'pointer-events-none absolute inset-0 z-20 h-full w-full overflow-visible'
+          : 'pointer-events-none absolute inset-0 z-20 overflow-visible'
+      }
+      width={fitContainer ? undefined : width}
+      height={fitContainer ? undefined : height}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio={fitContainer ? 'none' : undefined}
+      aria-label="読解記号オーバーレイ"
+    >
+      <AnnotationMarksGroup
+        width={width}
+        height={height}
+        items={items}
+        dimInactive={dimInactive}
+        isExamBlack={isExamBlack}
+        editMode={editMode}
+        passageClipRect={passageClipRect}
+        passageBounds={passageBounds}
+        onSelectStep={onSelectStep}
+        onMoveAnnotation={onMoveAnnotation}
+      />
+
+      {/* Smooth Continuous Eye-Gaze Indicator(s) (👁) rendered outside memoized marks */}
       {comparisonEyeGaze &&
         renderEyeGazeMarker(comparisonEyeGaze, width, height, {
           variant: 'fast',

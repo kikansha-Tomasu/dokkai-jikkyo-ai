@@ -35,6 +35,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 interface TutorChatPanelProps {
   session: ExamSession;
   currentStepIndex: number;
+  activePageIndex?: number;
   settings: AppSettings;
   health: ServerHealth;
   onJumpToStep: (stepNumber: number) => void;
@@ -45,6 +46,7 @@ interface TutorChatPanelProps {
 export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   session,
   currentStepIndex,
+  activePageIndex = 0,
   settings,
   health,
   onJumpToStep,
@@ -438,8 +440,12 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
   }, []);
 
   const handleSendPaperSnapshot = useCallback(() => {
-    const firstPage = session.pageImages?.[0];
-    if (!firstPage?.dataUrl) return;
+    const safePageIdx = Math.max(
+      0,
+      Math.min(activePageIndex, Math.max(0, (session.pageImages?.length ?? 1) - 1)),
+    );
+    const targetPage = session.pageImages?.[safePageIdx] ?? session.pageImages?.[0];
+    if (!targetPage?.dataUrl) return;
 
     if (liveCallMode === 'gemini_live' && liveClientRef.current) {
       // Convert PNG dataUrl to JPEG via offscreen canvas for Gemini Live `video` input
@@ -456,21 +462,21 @@ export const TutorChatPanel: React.FC<TutorChatPanelProps> = ({
           ctx.drawImage(img, 0, 0, c.width, c.height);
           liveClientRef.current?.sendVideoFrame(c.toDataURL('image/jpeg', 0.78));
           liveClientRef.current?.sendTextMessage(
-            `今見ている問題用紙のスナップショットを共有しました（現在 STEP ${currentStep?.stepNumber ?? 1}）。この紙面を見ながら質問に答えてください。`,
+            `今見ている問題用紙のスナップショットを共有しました（P.${safePageIdx + 1} / 現在 STEP ${currentStep?.stepNumber ?? 1}）。この紙面を見ながら質問に答えてください。`,
           );
         }
       };
-      img.src = firstPage.dataUrl;
+      img.src = targetPage.dataUrl;
       return;
     }
 
     // Demo Live mode feedback
     appendLiveTurnToHistory({
-      userText: `【問題用紙スナップショットを共有】（STEP ${currentStep?.stepNumber ?? 1}）`,
+      userText: `【問題用紙スナップショットを共有】（P.${safePageIdx + 1} / STEP ${currentStep?.stepNumber ?? 1}）`,
       aiText: `問題用紙の画面を受け取りました！現在表示中のSTEP ${currentStep?.stepNumber ?? 1}「${currentStep?.title ?? ''}」を含め、気になる箇所を声やテキストでいつでも聞いてくださいね。`,
       citedStepNumber: currentStep?.stepNumber,
     });
-  }, [session.pageImages, liveCallMode, currentStep, appendLiveTurnToHistory]);
+  }, [session.pageImages, activePageIndex, liveCallMode, currentStep, appendLiveTurnToHistory]);
 
   const handleSend = async (rawQuestion?: string, fromVoice = false) => {
     const questionText = (rawQuestion ?? input).trim();

@@ -234,6 +234,7 @@ export const UploadWorkspace: React.FC<UploadWorkspaceProps> = ({
 
   return (
     <div className="mx-auto max-w-[1160px] px-4 pb-16 pt-6 sm:px-6">
+      <h1 className="sr-only">読解実況 — 問題取り込み</h1>
       {/* Keep progress outside aria-busy so it is announced while work runs.
           Errors are announced once by the visible role="alert" banner below. */}
       <p role="status" aria-live="polite" className="sr-only">

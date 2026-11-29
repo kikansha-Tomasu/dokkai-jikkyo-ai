@@ -105,6 +105,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
   const [pacePreset, setPacePreset] = useState<ReadingPacePreset>('average');
   const [pencilTempo, setPencilTempo] = useState<PencilTempoPreset>('natural');
   const [hasCustomBoxes, setHasCustomBoxes] = useState(false);
+  const [activeImagePageIndex, setActiveImagePageIndex] = useState(0);
   const [audioTelemetry, setAudioTelemetry] = useState<PlaybackAudioTelemetry>({
     phase: 'idle',
     rate: settings.defaultPlaybackSpeed || 1,
@@ -251,6 +252,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
     setVisibleCategories(new Set(ALL_CATEGORIES));
     setHighlightedAnnotationIds(new Set());
     setHasCustomBoxes(false);
+    setActiveImagePageIndex(0);
 
     const origMap = new Map<string, { box_2d: Box2D; boxes_2d?: Box2D[] }>();
     for (const st of session.steps) {
@@ -1055,6 +1057,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
               onResetBoxes={handleResetBoxes}
               hasCustomBoxes={hasCustomBoxes}
               onStepGazeComplete={handleStepGazeComplete}
+              onActivePageChange={setActiveImagePageIndex}
             />
           ) : (
             <TextDocumentStage
@@ -1147,6 +1150,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
             <TutorChatPanel
               session={session}
               currentStepIndex={currentStepIndex}
+              activePageIndex={activeImagePageIndex}
               settings={settings}
               health={health}
               onJumpToStep={handleJumpToStepNumber}

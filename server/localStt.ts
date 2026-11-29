@@ -150,6 +150,7 @@ function ensureSttWorker(): Promise<void> {
     });
 
     proc.on('exit', (code) => {
+      rl.close();
       const reason = `Local STT worker exited (code=${code ?? 'null'})`;
       clearTimeout(bootTimer);
       if (!settled) {
@@ -168,6 +169,7 @@ function ensureSttWorker(): Promise<void> {
     });
 
     proc.on('error', (err) => {
+      rl.close();
       clearTimeout(bootTimer);
       if (!settled) {
         settled = true;

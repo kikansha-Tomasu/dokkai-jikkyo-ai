@@ -60,6 +60,7 @@ interface ImageOverlayStageProps {
   hasCustomBoxes?: boolean;
   onStepGazeDurationMs?: (ms: number) => void;
   onStepGazeComplete?: () => void;
+  onActivePageChange?: (pageIndex: number) => void;
 }
 
 export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
@@ -88,6 +89,7 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
   hasCustomBoxes = false,
   onStepGazeDurationMs,
   onStepGazeComplete,
+  onActivePageChange,
 }) => {
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -99,6 +101,10 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
 
   const safePageIndex = Math.min(activePageIndex, Math.max(0, pages.length - 1));
   const currentPage = pages[safePageIndex];
+
+  useEffect(() => {
+    onActivePageChange?.(safePageIndex);
+  }, [safePageIndex, onActivePageChange]);
 
   // Lookup map of blockId -> text so we know exact startChar/endChar on the readingTrack!
   const blockTextMap = useMemo(() => {
@@ -433,23 +439,32 @@ export const ImageOverlayStage: React.FC<ImageOverlayStageProps> = ({
     });
   }, [baseVisualItems, eyeTrack.annotationProgress, showEyeGaze, viewMode, hasPlaybackStarted, isPlaying]);
 
+  const baseVisualItemsRef = useRef(baseVisualItems);
+  baseVisualItemsRef.current = baseVisualItems;
+  const stageSizeRef = useRef(stageSize);
+  stageSizeRef.current = stageSize;
+
+  const handleMoveAnnotation = useCallback(
+    (annotationId: string, dxPx: number, dyPx: number) => {
+      const sz = stageSizeRef.current;
+      if (!onUpdateAnnotationBox || sz.width <= 0 || sz.height <= 0) return;
+      const found = baseVisualItemsRef.current.find((v) => v.annotation.id === annotationId);
+      const orig = found?.annotation.target.box_2d;
+      if (!orig) return;
+
+      const dxNorm = Math.round((dxPx / sz.width) * 1000);
+      const dyNorm = Math.round((dyPx / sz.height) * 1000);
+      const h = orig[2] - orig[0];
+      const w = orig[3] - orig[1];
+
+      const ymin = Math.max(0, Math.min(1000 - h, orig[0] + dyNorm));
+      const xmin = Math.max(0, Math.min(1000 - w, orig[1] + dxNorm));
+      onUpdateAnnotationBox(annotationId, [ymin, xmin, ymin + h, xmin + w]);
+    },
+    [onUpdateAnnotationBox],
+  );
+
   if (!currentPage) return null;
-
-  const handleMoveAnnotation = (annotationId: string, dxPx: number, dyPx: number) => {
-    if (!onUpdateAnnotationBox || stageSize.width <= 0 || stageSize.height <= 0) return;
-    const found = visualItems.find((v) => v.annotation.id === annotationId);
-    const orig = found?.annotation.target.box_2d;
-    if (!orig) return;
-
-    const dxNorm = Math.round((dxPx / stageSize.width) * 1000);
-    const dyNorm = Math.round((dyPx / stageSize.height) * 1000);
-    const h = orig[2] - orig[0];
-    const w = orig[3] - orig[1];
-
-    const ymin = Math.max(0, Math.min(1000 - h, orig[0] + dyNorm));
-    const xmin = Math.max(0, Math.min(1000 - w, orig[1] + dxNorm));
-    onUpdateAnnotationBox(annotationId, [ymin, xmin, ymin + h, xmin + w]);
-  };
 
   return (
     <div className="flex flex-col gap-2.5">
