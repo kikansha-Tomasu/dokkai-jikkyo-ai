@@ -1,44 +1,46 @@
-# 読解実況AI — 大学受験 現代文・古文・漢文・英語 ライブ読解スタジオ
+# Dokkai Jikkyo AI — Live Reading Studio for Japanese University Entrance Exams (Modern Japanese, Classical Japanese, Classical Chinese, and English)
 
-大学受験対策に特化した **AI読解実況＆オリジナル作問演習Webアプリ** です。
+> **[日本語はこちら](README.ja.md)**
 
-現代文・古文・漢文・英語の入試問題（画像 / 複数ページPDF / Webカメラ撮影 / テキスト）を入力すると、難関大トップ講師の思考順序そのままに、**入試本番と同じ黒鉛筆1色（形の違いで意味を区別する記号体系）**で、本文を前から滑らかに目で追いながら線・二重線・波線・四角囲み・丸囲み・括弧・矢印・消去法×マークをリアルタイムに引いて読解と解答を実況します。
+An **AI-powered live reading and original-question practice web app** designed for Japanese university entrance exam preparation.
 
-## 主な機能
+Enter an entrance-exam passage in modern Japanese, classical Japanese, classical Chinese, or English as an image, a multi-page PDF, a webcam capture, or text. The app narrates its reading and answers using the same reasoning order as top instructors for highly selective university entrance exams, smoothly following the text from beginning to end and marking it in real time with underlines, double underlines, wavy lines, boxes, circles, brackets, arrows, and elimination crosses. It uses **the same single black-pencil color as an actual exam, with meaning distinguished by symbol shape**.
 
-1. **問題を取り込んで実況（画像・PDF・Webカメラ撮影・テキスト対応）**
-   - PNG / JPG / WebP 画像、複数ページ PDF（`pdfjs-dist` で高解像度レンダリング）、さらに **Webカメラでの連続撮影（枠ガイド付き・自動傾き補正＆余白トリミング・書類スキャン／白黒クリア最適化・最大6ページ）** から直接問題を取り込み。アップロード画像にもワンクリックで傾き・コントラスト最適化を適用可能。
-   - **入試本番と同じ「本番黒鉛筆」標準表示 ＋ 紙面上部の常設記号凡例（凡例バー）**: 本番の入試は黒鉛筆しか使えないため、既定を **黒鉛筆1色（`□` 接続語・`═` 主張・`〜` 通説/対比・`─` 根拠・`○→` 指示語・`⇔` 対比・`[ ]` 補足・`×/◎` 消去/正解）** に統一し、本文上の冗長な日本語説明テキストを全廃して視認性を最大化しました。必要に応じてヘッダーの「復習カラー」ボタンで色分け表示にもワンクリック切替可能です。
-2. **「過程モード」と「結果モード」の切替 ＋ 本文に沿って滑らかに動くAI視線（👁）＆前から描画**
-   - **過程モード（実況リプレイ）**: AIの目のマーク（👁）が **実際の本文の行・列に沿って人間平均速度（現代文500字/分・古文380字/分・漢文340字/分・英語180WPM）で滑らかに連続移動** し、「目が見たところまでの情報だけ分かっている」前提で、目が通過した箇所からリアルタイムに前→後ろへ線や記号を引きながら実況します。さらに **縦書き本文を横スクロール／スライドしてもSVG記号が1:1で連動して追従** し、**共通テスト速読（1.3x）**・**難関大精読（0.82x）**・**比較モード（平均 vs 速読の同時表示）** も切り替えられます。
-   - **結果モード（完成マーク＆解説一覧）**: すべての記号・矢印が完成したシートを一括表示。レイヤーフィルタ（論理・対比・指示語・文法・根拠）、文章構造マップ、対比表、登場人物整理、全設問の解答＆選択肢別消去理由を一覧できます。
-3. **AIオリジナル作問 → アプリ上演習 → 採点＆パーソナライズ実況解説**
-   - 科目（現代文 / 古文 / 漢文 / 英語）× 志望校レベル（共通テスト / GMARCH・関関同立 / 早慶・旧帝大 / 東大・京大）× 出題形式（マーク / 記述 / 混合）× テーマを指定してオリジナル入試問題を自動生成。
-   - タイマー・選択肢消去法 `×` トグル・文字数カウンター・**自分の本文マーク機能**付きでそのままアプリ上で解答可能。
-   - 提出すると採点＆記述ルーブリック添削を行い、そのまま同じ問題用紙上で **あなたの解答を踏まえたAI実況解説（自分のマークとの比較表示付き）** が始まります。
-4. **AI講師へのチャット＆リアルタイム双方向音声会話（Gemini 3.8 Live 連携）**
-   - 読解実況の途中でも結果画面でも、右パネルの「AI講師に質問・会話」から本文・設問・現在のステップ・自分の解答を踏まえた個別質問が可能。
-   - **リアルタイム双方向ライブ通話（`gemini-3.8-live` / `gemini-3.8-live-extended-thinking`）**: サーバー発行の短命エフェメラルトークン（`POST /api/live-token`）を介してブラウザから WebSocket 直接続し、16kHz PCMマイク送信・24kHz PCMギャップレス再生・サーバーVADによる自然な割り込み発話（Barge-in）・リアルタイム文字起こし・非同期関数呼び出し（`jump_to_step` / `switch_view_mode`）による紙面自動連動、さらに **通話中のWebカメラ映像共有（1fps JPEG）＆問題用紙スナップショット送信（`sendRealtimeInput({ video })`）** を実現します。
-   - APIキー未設定時でも「体験ライブ通話モード（割り込み対応・紙面連動）」およびテキストチャットで即体験できます。
-5. **座標微調整・自分の復習メモ・復習シート印刷／PDF保存**
-   - 原稿画像オーバーレイ上の記号は「位置微調整」ONでドラッグ補正＆リセット可能。
-   - 結果モードに「自分の復習メモ」を追記でき、「PDF/印刷」ボタンからA4レイアウト最適化済みの復習シートをそのまま印刷・PDF保存できます。
-6. **弱点テクニック分析ダッシュボード＆1クリック特訓作問**
-   - 「履歴・弱点分析」タブで科目別の平均得点率・最高得点・失点傾向のある読解テクニックを自動集計し、1クリックでその弱点に特化したAI作問演習を起動できます。
-7. **Gemini 3.8 TTS（`gemini-3.8-flash-tts`）高音質音声実況連携**
-   - AI設定から「ブラウザ標準音声（無料・オフライン）」と「Gemini 3.8 TTS（4種の講師ボイス選択可）」を切り替えられます。
+## Key Features
 
-## GitHub Pages（静的デモ）で使う
+1. **Import an exam and follow the live reading (images, PDFs, webcam captures, and text)**
+   - Import PNG, JPG, and WebP images; multi-page PDFs rendered at high resolution with `pdfjs-dist`; or capture up to six pages with the webcam. Webcam capture includes framing guides, automatic perspective correction and margin cropping, and document-scan optimization for clear black-and-white pages. Uploaded images can also be deskewed and contrast-optimized with one click.
+   - **Exam-style black-pencil display by default, with a persistent symbol legend at the top of the page:** Because actual exams allow only black pencil, the default uses one color and distinct symbols: `□` for connectors, `═` for claims, `〜` for common views or contrast, `─` for evidence, `○→` for referents, `⇔` for contrasts, `[ ]` for supplementary information, and `×/◎` for eliminated/correct answers. Redundant Japanese explanatory text over the passage has been removed for readability. Switch to color-coded display at any time with the “Review Colors” button in the header.
+2. **Switch between Process and Results modes, with a smoothly moving AI eye (👁) and progressive marking**
+   - **Process mode (live-reading replay):** The AI eye (👁) moves continuously along the actual lines and columns of the text at average human reading speeds: 500 Japanese characters per minute for modern Japanese, 380 for classical Japanese, 340 for classical Chinese, and 180 WPM for English. The narration uses only information the eye has reached, marking and explaining the text in real time from beginning to end. SVG annotations stay precisely aligned with vertically written text while it is horizontally scrolled or swiped. Choose Common Test speed reading (1.3x), selective-university close reading (0.82x), or a comparison view showing average and speed-reading modes together.
+   - **Results mode (completed annotations and explanations):** View the completed sheet with all symbols and arrows at once. Browse layer filters (logic, contrast, referents, grammar, and evidence), a text-structure map, contrast tables, character notes, answers to all questions, and the elimination rationale for each answer choice.
+3. **Generate original questions with AI, practice in the app, and get personalized grading and live explanations**
+   - Generate original entrance-exam questions by choosing a subject (modern Japanese, classical Japanese, classical Chinese, or English), target-school level (Common Test, GMARCH/Kan-Kan-Dōritsu, Waseda/Keio or former Imperial Universities, or University of Tokyo/Kyoto), question format (multiple-choice, written, or mixed), and topic.
+   - Answer directly in the app with a timer, an elimination `×` toggle, a character counter, and **your own passage-marking tools**.
+   - On submission, the app grades your answers and evaluates written responses with a rubric. It then starts an **AI live-reading explanation tailored to your answers**, displayed on the same exam sheet with a comparison to your own annotations.
+4. **Chat and have real-time two-way voice conversations with the AI instructor (Gemini 3.8 Live)**
+   - During a live reading or on the results screen, ask personalized questions from the “Ask or Talk to the AI Instructor” panel, with the passage, questions, current step, and your answers as context.
+   - **Real-time, two-way voice conversations (`gemini-3.8-live` / `gemini-3.8-live-extended-thinking`):** The browser connects directly over WebSocket using a short-lived ephemeral token issued by the server (`POST /api/live-token`). Audio uses 16 kHz PCM microphone input and gapless 24 kHz PCM playback, with server-side VAD for natural barge-in, live transcription, and asynchronous function calls (`jump_to_step` / `switch_view_mode`) that control the exam sheet. During a call, you can also share webcam video (1 fps JPEG) and send exam-sheet snapshots (`sendRealtimeInput({ video })`).
+   - Try the interactive live-call mode—with interruption support and exam-sheet controls—or text chat even without an API key.
+5. **Fine-tune annotation positions, add personal review notes, and print or save review sheets as PDFs**
+   - Turn on “Adjust Positions” to drag annotations on the original-image overlay and reset them as needed.
+   - Add your own review notes in Results mode, then use “PDF/Print” to print or save an A4-optimized review sheet as a PDF.
+6. **Analyze weak reading techniques and generate targeted practice in one click**
+   - The “History & Weakness Analysis” tab automatically summarizes average score percentages, highest scores, and reading techniques associated with lost points for each subject. Start AI-generated practice focused on a weakness with one click.
+7. **High-quality narrated reading with Gemini 3.8 TTS (`gemini-3.8-flash-tts`)**
+   - In AI settings, switch between the browser's built-in voice (free and offline) and Gemini 3.8 TTS, which offers four instructor voices.
 
-GitHub Pages は静的ホスティングのため、Express バックエンドが必要な機能（ローカルLLM/OCR/STT、Hugging Face TTS、Gemini TTS、Gemini Live、`/api/live-token`）は動作しません。`VITE_API_BASE_URL` を設定しない Pages 用ビルドでは画面に「デモモード（ブラウザ内のみ）」と明示し、サーバー専用の設定・ライブ通話ボタンを非表示にします。利用できるのは、サンプル問題とデモ作問、ローカル採点、ルールベースのAI講師チャット、ブラウザ標準音声（Web Speech API）、Web Speech マイク入力、画像/PDF の描画、カメラ撮影、localStorage の履歴です。**実際の解析結果ではありません。**
+## Using GitHub Pages (Static Demo)
 
-リポジトリのサブパス（既定では `/<repository-name>/`、このリポジトリでは `/dokkai-jikkyo-ai/`）で読み込める静的ビルドは次のとおりです。
+GitHub Pages is static hosting, so features that require the Express backend—local LLM/OCR/STT, Hugging Face TTS, Gemini TTS, Gemini Live, and `/api/live-token`—are unavailable. Pages builds without `VITE_API_BASE_URL` are clearly labeled “Demo mode (browser only)” and hide server-only settings and live-call buttons. Available features are sample questions and demo question generation, local grading, a rule-based AI instructor chat, built-in browser speech (Web Speech API), Web Speech microphone input, image/PDF rendering, camera capture, and history stored in `localStorage`. **Results are not from actual analysis.**
+
+To serve a static build from a repository subpath (by default `/<repository-name>/`, and `/dokkai-jikkyo-ai/` for this repository), set `VITE_BASE_PATH` and enable static hosting. For this repository, use:
 
 ```bash
 VITE_BASE_PATH=/dokkai-jikkyo-ai/ VITE_STATIC_HOST=true npm run build
 ```
 
-PowerShell の場合:
+For PowerShell:
 
 ```powershell
 $env:VITE_BASE_PATH='/dokkai-jikkyo-ai/'
@@ -46,54 +48,55 @@ $env:VITE_STATIC_HOST='true'
 npm run build
 ```
 
-`VITE_BASE_PATH` は `vite.config.ts` が `process.env` から読むため、`.env.local` だけでは設定できません。シェル環境変数または CI の `env:` で指定してください。カスタムドメインでルート配信する場合は `/` を指定します。手動 deploy workflow はリポジトリ変数 `PAGES_BASE_PATH` があればそれを優先し、なければリポジトリ名からサブパスを自動生成します（リポジトリ名変更時のハードコード更新は不要です）。
+`VITE_BASE_PATH` is read from `process.env` by `vite.config.ts`, so setting it in `.env.local` alone will not work. Set it in the shell environment or in the CI `env:` block. Use `/` to serve from the root of a custom domain. The manual deploy workflow uses the repository variable `PAGES_BASE_PATH` when available; otherwise it generates the subpath from the repository name, so renaming the repository does not require updating a hard-coded path.
 
-`npm run test:pages-build` は一時ディレクトリへ同じビルドを行い、サブパス付きの asset / favicon URL、未解決の `%BASE_URL%`、`.nojekyll`、静的ビルド用 meta CSP、バンドル内のデモ告知とサーバー呼び出しガード、通常 `dist/` の資産が消えていないこと、さらに一時サーバー経由で `/dokkai-jikkyo-ai/` と各 asset が HTTP 200 で読めることを検証します（通常の `dist/` は上書きしません）。
+`npm run test:pages-build` builds into a temporary directory and checks subpath-aware asset and favicon URLs, unresolved `%BASE_URL%` tokens, `.nojekyll`, the static-build meta CSP, the demo notice and server-call guards in the bundle, preservation of assets in the regular `dist/` directory, and HTTP 200 responses for `/dokkai-jikkyo-ai/` and its assets through a temporary server. It does not overwrite the regular `dist/`.
 
-`npm run test:pages-browser` は同じ静的ビルドを実 Chromium で起動し、サブパス配下でアプリが描画されること、デモ告知（または `connect_api` 時の非デモ表示）、meta CSP と API オリジン許可、localStorage のサーバー設定が demo 用に正規化／API 接続時に保持されること、設定モーダルのサーバー専用項目の表示／非表示、デモ時の `/api/*` リクエスト不在、同一オリジン HTTP エラー／未捕捉例外が出ないこと、axe で WCAG 2.1 AA の serious/critical 違反がないことを検証します。`--url=<公開URL>` または `PAGES_URL` を渡すと、ローカルビルドの代わりに公開済み URL を同じ観点で確認できます（CI の deploy workflow は公開後に `api_mode` に応じた条件でこのモードを実行します）。`PAGES_EXPECT_DEMO=0 npm run test:pages-browser` はローカル模擬 API サーバーを使って `connect_api` モードも検証し、CSP の API origin 許可と `/api/health` の 2xx を確認します。実 API を使う場合は `PAGES_API_BASE_URL` を指定します。`PAGES_DIST_DIR=<dir>` を渡すと再ビルドせず既存ビルドをそのまま検証します（公開前に upload 対象の `dist/` を確認するために使用し、スクリプトはこのディレクトリを削除しません）。`connect_api` で `PAGES_DIST_DIR` を使う場合は `PAGES_API_BASE_URL` または `PAGES_EXPECTED_API_ORIGIN` が必要です。
+`npm run test:pages-browser` launches the same static build in real Chromium and checks that the app renders under the subpath; the demo notice (or its absence with `connect_api`); meta CSP and API-origin permissions; normalization of server settings in `localStorage` for demo mode and their retention when connected to an API; visibility of server-only settings in the settings modal; absence of `/api/*` requests in demo mode; absence of same-origin HTTP errors or uncaught exceptions; and the absence of serious or critical WCAG 2.1 AA violations with axe. Pass `--url=<published URL>` or set `PAGES_URL` to check a published site using the same criteria instead of a local build; the CI deploy workflow runs this mode after deployment with conditions based on `api_mode`. `PAGES_EXPECT_DEMO=0 npm run test:pages-browser` also tests `connect_api` mode with a local mock API server, including API-origin CSP permission and a 2xx response from `/api/health`. Set `PAGES_API_BASE_URL` to use a real API. Setting `PAGES_DIST_DIR=<dir>` checks an existing build without rebuilding; this is intended for verifying the `dist/` directory to be uploaded before publishing, and the script does not delete that directory. With `connect_api` and `PAGES_DIST_DIR`, `PAGES_API_BASE_URL` or `PAGES_EXPECTED_API_ORIGIN` is required.
 
-公開は自動ではありません。管理者が Settings → Pages → Build and deployment → Source を **GitHub Actions** に設定した後、Actions の **Deploy to GitHub Pages (manual)** を `confirm_deploy=DEPLOY` で手動実行したときだけ `https://<owner>.github.io/<repository-name>/` に公開されます。 push / PR では公開されません。入力 `api_mode` の既定は `browser_demo` で、このときリポジトリ変数 `VITE_API_BASE_URL` が設定されていてもビルドから除外され、ブラウザ内デモとして公開されます。
+Deployment is not automatic. An administrator must set Settings → Pages → Build and deployment → Source to **GitHub Actions**. The site is published to `https://<owner>.github.io/<repository-name>/` only when **Deploy to GitHub Pages (manual)** is run manually from Actions with `confirm_deploy=DEPLOY`. Pushes and pull requests do not publish the site. The `api_mode` input defaults to `browser_demo`; in that mode, `VITE_API_BASE_URL` is excluded from the build even if the repository variable is set, and the site is published as a browser-only demo.
 
-実バックエンドと接続する場合は、API サーバーを別途 HTTPS で公開し、リポジトリ変数 `VITE_API_BASE_URL` に絶対 http(s) URL のオリジンまたは URL プレフィックス（例: `https://api.example.test` / `https://api.example.test/v1`）を設定し、手動ワークフローで `api_mode=connect_api` を選択してください。変数未設定または絶対 URL ではない値のまま `connect_api` を選ぶとビルド前に失敗し、公開されません。接続先サーバーが対応する機能に限り、サーバー専用設定やライブ通話ボタンが表示されます。API 側の `CORS_ORIGINS` には Pages のオリジン（`https://<owner>.github.io`）を含める必要があります。`VITE_API_BASE_URL` はブラウザへバンドルされるため、API キーなどの秘密情報は設定しないでください（キーはサーバー側の環境変数か、利用者自身の localStorage にのみ保存します）。
+To connect a real backend, publish the API server separately over HTTPS, set the repository variable `VITE_API_BASE_URL` to an absolute HTTP(S) origin or URL prefix (for example, `https://api.example.test` or `https://api.example.test/v1`), and select `api_mode=connect_api` in the manual workflow. If the variable is missing or is not an absolute URL, the build fails before deployment. Server-only settings and live-call buttons appear only for features supported by the connected server. Include the Pages origin (`https://<owner>.github.io`) in the API's `CORS_ORIGINS`. `VITE_API_BASE_URL` is bundled into the browser, so do not put API keys or other secrets in it; keys are stored only in server-side environment variables or in the individual user's `localStorage`.
 
-GitHub Pages では CSP や `X-Frame-Options` などのカスタムレスポンスヘッダーを設定できません。静的ビルドには `VITE_STATIC_HOST=true` のときだけ meta CSP を埋め込みますが、meta CSP では `frame-ancestors` がブラウザに無視されるため、クリックジャッキング対策としての `X-Frame-Options` 相当は Pages 単体では提供できません。必要ならエッジプロキシ等の利用を検討してください。マイク・カメラ機能には HTTPS とブラウザの利用許可が必要です。
+GitHub Pages does not support custom response headers such as CSP or `X-Frame-Options`. Static builds include a meta CSP only when `VITE_STATIC_HOST=true`, but browsers ignore `frame-ancestors` in a meta CSP, so Pages alone cannot provide the equivalent of `X-Frame-Options` as clickjacking protection. Consider an edge proxy if this is needed. Microphone and camera features require HTTPS and browser permission.
 
-## セットアップと起動
+## Setup and Launch
 
-Node.js 22.19 以上（または 24 以上）が必要です（PDF.js v6 / Vitest 5 / Lighthouse 13 の要件）。
+Requires Node.js 22.19 or later (or version 24 or later), as required by PDF.js v6, Vitest 5, and Lighthouse 13.
 
 ```bash
 npm install
 npm run dev
 ```
 
-起動後、ブラウザで `http://localhost:5173` を開きます（バックエンドAPIは `http://127.0.0.1:3001` で同時起動します）。PDF アップロードは Chrome 119 / Safari 17.4 / Firefox 121 以降が必要です（PDF.js v6 が `Promise.withResolvers` を使用するため）。画像アップロードは PDF.js を読み込まないため、これらの制約を受けません。
 
-### Gemini API キーの設定（任意：未設定でも体験デモモードで動作）
+After startup, open `http://localhost:5173` in your browser. The backend API starts alongside it at `http://127.0.0.1:3001`. PDF uploads require Chrome 119, Safari 17.4, Firefox 121, or later because PDF.js v6 uses `Promise.withResolvers`. Image uploads do not load PDF.js and are not subject to this requirement.
 
-以下のいずれかの方法で設定できます。
+### Setting a Gemini API Key (Optional; Demo Mode Works Without One)
 
-- **方法A（アプリUIから設定）**: 画面右上の「AI設定」ボタンから Gemini API キーとモデル（既定: `gemini-4-hydrogen`）を入力。ブラウザの `localStorage` にのみ保存されます。
-- **方法B（サーバー環境変数）**: `.env.example` を `.env.local` にコピーして `GEMINI_API_KEY=...` を設定。
+Choose either of these setup methods:
 
-サーバーに接続できないときは、実際の問題解析の代わりにサンプル問題が静かに使われることはありません。サンプルで操作を体験したい場合は、AI設定の「デモモード」を明示的にオンにしてください。
+- **Method A (in the app):** Click “AI Settings” in the upper-right corner and enter a Gemini API key and model (default: `gemini-4-hydrogen`). The key is stored only in the browser's `localStorage`.
+- **Method B (server environment variable):** Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY=...`.
 
-## スクリプト一覧
+If the server cannot be reached, the app does not silently substitute a sample question for actual problem analysis. To try the app with sample content, explicitly turn on “Demo Mode” in AI Settings.
 
-- `npm run dev` — フロントエンド（Vite）＋バックエンド（Express）を同時起動
-- `npm run build` — TypeScript型チェック＋本番ビルド
-- `npm test` — Vitest 単体テスト＋API 境界テスト（不正 JSON／过大 body／不正 Content-Type／enum・画像・音声バリデーション／health／CORS／レート制限／本番設定）実行
-- `npm run test:e2e` — ヘッドレス Chromium でアップロード→解析→再生→履歴復元を操作し、axe で WCAG 2.1 AA も検証（事前に `npm run dev` が必要。既定 URL は `http://127.0.0.1:5173` で `E2E_BASE_URL` で変更可。既定では Playwright Chromium を使用し、`E2E_USE_EDGE=1` のときのみ Windows の Edge 実行ファイルを `EDGE_PATH` から使用）
-- `npm run test:e2e:firefox` / `npm run test:e2e:webkit` — 同じシナリオを Firefox / WebKit で実行（`npx playwright-core install firefox webkit` でブラウザを事前インストール。`E2E_BROWSER=firefox|webkit` でも切替可）
-- `npm run test:e2e:mobile` — Chromium の 390×844 / coarse pointer（`hasTouch`）viewport で同じシナリオを実行し、横スクロール不在と再生ボタンへの `tap()` 到達を検証。さらに別コンテキストで `isMobile: true` を起動し、`visualViewport.offsetTop` / `offsetLeft` で補正した実 touch 座標から設定ボタンへ到達できることを確認（ヘッドレス環境ではツールバーによる不整合が再現しないことがあり、再現有無は `mismatchReproduced` としてログに出力）。不整合が再現しない環境では補正値が 0 のケースしか検証できず、実カメラ・実タッチ・Safari/iOS は別途手動確認が必要（`E2E_MOBILE=1 npm run test:e2e` でも切替可）
-- `npm run preview` — 本番ビルドを CSP 付きで配信（`/api` は 3001 へプロキシ）
-- `npm run test:preview` — 本番 preview の CSP ディレクティブを検証し、UI・blob AudioWorklet・data/blob 画像・日本語 Web フォントの実際の読み込み・PDF.js worker を確認。Gemini Live の WSS は `connect-src` 違反が出ないことを確認し、インラインスクリプトだけが実際にブロックされることを検証（`npm run preview` と API 起動が必要。ブラウザは E2E と同じく既定で Playwright Chromium、`E2E_USE_EDGE=1` のときのみ Edge）
-- `npm run test:pages-build` — GitHub Pages 用の静的ビルドを OS 一時ディレクトリへ生成し、サブパス URL・favicon・`.nojekyll`・meta CSP・デモ告知・サーバー呼び出しガード・通常 `dist/` の保全・サブパス経由の HTTP 200 を検証（`dist/` は上書きしません）
-- `npm run test:pages-browser` — 同じ静的ビルドを実 Chromium で起動し、描画・デモ告知・設定正規化・サーバー呼び出し不在・axe WCAG 2.1 AA を検証（`--url=<公開URL>` で公開済みサイトも検査可）
+## Available Scripts
 
-### ローカルLLMの解析タイムアウト
+- `npm run dev` — Start the Vite frontend and Express backend together.
+- `npm run build` — Type-check with TypeScript and create a production build.
+- `npm test` — Run Vitest unit tests and API boundary tests for invalid JSON, oversized bodies, invalid `Content-Type`, enum/image/audio validation, health, CORS, rate limits, and production configuration.
+- `npm run test:e2e` — Use headless Chromium to test upload → analysis → playback → history restoration, and check WCAG 2.1 AA with axe. Run `npm run dev` first. The default URL is `http://127.0.0.1:5173` and can be changed with `E2E_BASE_URL`. Playwright Chromium is used by default; the Windows Edge executable at `EDGE_PATH` is used only when `E2E_USE_EDGE=1`.
+- `npm run test:e2e:firefox` / `npm run test:e2e:webkit` — Run the same scenario in Firefox or WebKit. Install browsers first with `npx playwright-core install firefox webkit`; you can also switch browsers with `E2E_BROWSER=firefox|webkit`.
+- `npm run test:e2e:mobile` — Run the same scenario in Chromium with a 390×844 viewport and coarse pointer (`hasTouch`), checking for no horizontal scrolling and that the playback button can be reached with `tap()`. A separate context with `isMobile: true` also checks that the settings button is reachable using real touch coordinates corrected with `visualViewport.offsetTop` / `offsetLeft`. Headless environments may not reproduce toolbar-related mismatches; the result is logged as `mismatchReproduced`. If no mismatch is reproduced, only the zero-correction case can be tested. Real cameras, physical touch, and Safari/iOS need separate manual checks. This mode can also be selected with `E2E_MOBILE=1 npm run test:e2e`.
+- `npm run preview` — Serve the production build with CSP; proxy `/api` to port 3001.
+- `npm run test:preview` — Check production preview CSP directives, including actual loading of the UI, blob AudioWorklet, data/blob images, Japanese web fonts, and the PDF.js worker. Confirm Gemini Live WSS does not violate `connect-src` and that only inline scripts are actually blocked. Requires `npm run preview` and the API to be running. As with E2E, Playwright Chromium is used by default; Edge is used only when `E2E_USE_EDGE=1`.
+- `npm run test:pages-build` — Build GitHub Pages assets in an OS temporary directory and check subpath URLs, favicon, `.nojekyll`, meta CSP, demo notice, server-call guards, preservation of the regular `dist/`, and HTTP 200 responses through the subpath. Does not overwrite `dist/`.
+- `npm run test:pages-browser` — Launch the same static build in real Chromium and check rendering, demo notice, settings normalization, absence of server calls, and WCAG 2.1 AA with axe. Pass `--url=<published URL>` to check a published site.
 
-ローカルLLM（`Qwen2.5-7B-Instruct`）の解析待ち時間（キュー待ちを含む）は `LOCAL_LLM_ANALYZE_TIMEOUT_MS` で変更できます（既定 140000ms。1000 未満は既定値、600000 超は 600000 に丸められます）。GPUが遅い環境でタイムアウトする場合にのみ大きくしてください。時間内に完了しなかった場合や解析に失敗した場合は構造解析のみの簡易結果を返し、画面に警告バナーを表示します（モデル未搭載時も警告します）。ローカルLLMを使う各エンドポイントで待ちジョブが8件を超えた場合は 429 を返します。
+### Local LLM Analysis Timeout
+
+Set `LOCAL_LLM_ANALYZE_TIMEOUT_MS` to change how long analysis waits for the local LLM (`Qwen2.5-7B-Instruct`), including queue time. The default is 140000 ms; values below 1000 use the default, and values above 600000 are capped at 600000. Increase it only if analysis times out on a slow GPU. If analysis does not finish in time or fails, the app returns a simplified result with structural analysis only and displays a warning banner; it also displays a warning if the model is missing. Each endpoint using the local LLM returns 429 when more than eight jobs are waiting.
 
 ```bash
 LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
@@ -101,19 +104,19 @@ LOCAL_LLM_ANALYZE_TIMEOUT_MS=240000 npm run dev
 
 ### CI
 
-`.github/workflows/ci.yml` では `verify` job で `npm ci` → 型チェック＋本番ビルド → 単体テスト＋API 境界テスト → `npm audit --audit-level=high` → GitHub Pages 用サブパスビルド検証 → 実 Chromium による Pages サブパス起動 smoke（axe 含む）→ 本番 preview の CSP 検証を、並列の `e2e` job で Chromium / Firefox / WebKit / モバイル viewport（Chromium）の E2E（axe 含む）を push / PR ごとに実行します。モバイル E2E は `hasTouch` の 390×844 に加え、別コンテキストで `isMobile: true` を起動し、`offsetTop` / `offsetLeft` で補正した実 touch 座標から制御要素へ到達できることを検証します（`innerHeight` と `visualViewport.height` の不整合や offset の有無は環境依存で、再現有無をログに記録します）。再生ステップの待機は固定 `waitForTimeout` ではなく、再生状態と `aria-current="step"` の変化を待つため、低速 CI でも安定します。同時 push は `concurrency` で最新 run に絞り、各 job にタイムアウトを設定しています。ブラウザごとの成果物は `e2e-artifacts-<browser>`、失敗時のログは verify job が `verify-logs`、e2e job が `dev-logs-<browser>` にアップロードされます。`.github/workflows/deploy-pages.yml` は `workflow_dispatch` と `confirm_deploy=DEPLOY` を要求する手動公開専用で、push / PR では一切公開しません。upload の直前に同じブラウザ smoke を実行し、失敗した場合は artifacts upload と deploy へ進みません（`browser_demo` は upload 対象の `dist/` をそのまま検証、`connect_api` はローカル模擬 API で再ビルド検証するため実キーや外部 API 呼び出しは不要です）。公開後は同じ workflow の `smoke` job が公開 URL を実ブラウザで確認します。
+On every push and pull request, `.github/workflows/ci.yml` runs a `verify` job that performs `npm ci`, TypeScript type-checking and a production build, unit and API boundary tests, `npm audit --audit-level=high`, GitHub Pages subpath build validation, a real-Chromium smoke test of Pages under the subpath (including axe), and production preview CSP checks. A parallel `e2e` job runs E2E tests in Chromium, Firefox, WebKit, and a Chromium mobile viewport (including axe). The mobile E2E also checks access to controls using real touch coordinates corrected with `offsetTop` / `offsetLeft` in a separate `isMobile: true` context, in addition to the 390×844 `hasTouch` test. Differences between `innerHeight` and `visualViewport.height`, and whether offsets are present, depend on the environment; the reproduction result is logged. Playback steps wait for playback state and `aria-current="step"` to change instead of using a fixed `waitForTimeout`, improving reliability on slower CI. `concurrency` keeps only the latest simultaneous push run, and each job has a timeout. Browser artifacts are uploaded as `e2e-artifacts-<browser>`; failure logs are uploaded as `verify-logs` for the verify job and `dev-logs-<browser>` for E2E jobs. `.github/workflows/deploy-pages.yml` is only for manual deployment: it requires `workflow_dispatch` and `confirm_deploy=DEPLOY`, and never deploys on a push or pull request. The same browser smoke test runs immediately before upload; if it fails, neither artifact upload nor deployment proceeds. `browser_demo` checks the exact `dist/` being uploaded; `connect_api` rebuilds and checks with a local mock API, so no real keys or external API calls are needed. After publication, the workflow's `smoke` job checks the published URL in a real browser.
 
-CSP は本番 preview のレスポンスヘッダーに加え、`VITE_STATIC_HOST=true` の静的ビルドでは `index.html` の meta としても適用します。開発サーバーは Vite HMR とテストスクリプトの注入のため除外しています。meta CSP では `frame-ancestors` が無効なため、Pages のクリックジャッキング対策はレスポンスヘッダーを設定できる環境でのみ完全に機能します。`nosniff` / `X-Frame-Options` / `Referrer-Policy` は dev・preview・API のすべてで共通です。全チャンク共通の警告閾値を 600 kB に引き上げています（PDF 選択時のみ読み込む pdfjs チャンクが 500.15 kB / gzip 149.79 kB と既定値をわずかに超えるため）。
+CSP is applied as a response header in production preview and, for static builds with `VITE_STATIC_HOST=true`, as a meta tag in `index.html`. The development server is excluded to support Vite HMR and test-script injection. Because browsers ignore `frame-ancestors` in a meta CSP, Pages can provide complete clickjacking protection only in an environment that can set response headers. `nosniff`, `X-Frame-Options`, and `Referrer-Policy` are shared by dev, preview, and API. The warning threshold for all chunks is 600 kB because the pdfjs chunk—loaded only when a PDF is selected—is 500.15 kB (149.79 kB gzipped), slightly above the default.
 
-### API のレート制限・監視
+### API Rate Limits and Monitoring
 
-`/api/*` の高コストなエンドポイント（解析・問題生成・採点・チャット・TTS・STT・Live トークン、およびモデルの warmup）は、クライアント IP 単位のメモリレート制限を固定窓で適用します（既定の窓は 60000ms、`RATE_LIMIT_WINDOW_MS` で変更。warmup は `RATE_LIMIT_HF_TTS_WARMUP` / `RATE_LIMIT_STT_WARMUP` で既定 10 回）。超過時は `429` と `Retry-After` を返し、通常レスポンスにも `X-RateLimit-Limit` / `X-RateLimit-Remaining` を付与します。上限は `.env.example` の `RATE_LIMIT_*` で変更できます。リバースプロキシ配下では `TRUST_PROXY` にホップ数またはプロキシ IP を設定してください（未設定時は `X-Forwarded-For` を信頼しません。本番扱い、つまり明示的な `development` / `test` 以外の `NODE_ENV`（未設定・空・未知値を含む）で `true` を指定すると、なりすまし可能なため拒否して `false` に戻します）。この制限は単一プロセス内のメモリ実装のため、複数インスタンスで公開する場合は WAF／エッジ側のレート制限も併用してください（production 起動時に警告ログを出します）。障害時の確認手順は `RUNBOOK.md` を参照してください。
+High-cost `/api/*` endpoints (analysis, question generation, grading, chat, TTS, STT, Live tokens, and model warmup) use a fixed-window, in-memory rate limit per client IP. The default window is 60000 ms and can be changed with `RATE_LIMIT_WINDOW_MS`; warmup limits default to 10 requests and can be set with `RATE_LIMIT_HF_TTS_WARMUP` / `RATE_LIMIT_STT_WARMUP`. Requests over the limit receive `429` and `Retry-After`; normal responses also include `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Set limits with the `RATE_LIMIT_*` variables in `.env.example`. Behind a reverse proxy, configure `TRUST_PROXY` with the hop count or proxy IP; `X-Forwarded-For` is not trusted when it is unset. In production mode—any `NODE_ENV` other than explicit `development` or `test`, including unset, empty, or unknown values—setting it to `true` is rejected as spoofable and reset to `false`. Since this limit is held in a single process's memory, also use WAF or edge rate limiting when deploying multiple instances; a warning is logged at production startup. See `RUNBOOK.md` for troubleshooting procedures.
 
-すべての API レスポンスに `X-Request-ID` を付与し、エラーは `requestId`・`status`・`path` を含む構造化 JSON ログを出力します（API キー本体はログに出しません）。`/api/health` は liveness と依存コンポーネントの状態（`status` / `degradedDependencies` / `localSttError` / `hfTtsError`）を返し、`/api/ready` は readiness 用の軽量エンドポイントです。公開環境では、ここで出したログとメトリクスを外部のログ集約基盤・アラートに接続してください（アプリ内だけではアラートは発火しません）。
+Every API response includes `X-Request-ID`. Errors are written as structured JSON logs containing `requestId`, `status`, and `path`; API key values are never logged. `/api/health` reports liveness and dependency state (`status` / `degradedDependencies` / `localSttError` / `hfTtsError`), while `/api/ready` is a lightweight readiness endpoint. In a public deployment, connect these logs and metrics to an external log aggregation and alerting service; the app does not trigger alerts on its own.
 
-### 本番環境での CORS 設定
+### Production CORS Configuration
 
-`NODE_ENV=production`（大文字・前後空白は正規化）でバックエンドを起動する場合、API を呼び出せるオリジンは `CORS_ORIGINS` で指定します（カンマ区切り、必須。ブラウザが送る形式へ正規化）。未設定または `*` のときは cross-origin リクエストをすべて拒否します。Origin ヘッダーが付かない curl／サーバー間通信は継続しますが、ブラウザの same-origin POST/fetch にも Origin が付くため、UI と API を同一ホストで配信する場合も自ドメインを `CORS_ORIGINS` に含めてください。`NODE_ENV` が未設定・空・未知の値の場合も本番扱い（secure by default）で、開発用 loopback CORS は有効になりません。開発用の permissive な挙動が必要なときだけ `NODE_ENV=development` を明示してください（`npm run dev` は `scripts/dev-api.mjs` が自動で設定するため指定不要です）。`.env.local` の `NODE_ENV` はランタイム値を上書きしません。
+When starting the backend with `NODE_ENV=production` (case and surrounding whitespace are normalized), specify allowed API origins in `CORS_ORIGINS` as a comma-separated list; values are normalized to the format browsers send. This setting is required. If it is unset or `*`, all cross-origin requests are rejected. `curl` and server-to-server requests without an `Origin` header continue to work. However, browsers also send `Origin` on same-origin POST/fetch requests, so include your own domain in `CORS_ORIGINS` even when serving the UI and API from the same host. An unset, empty, or unknown `NODE_ENV` is also treated as production (secure by default); development loopback CORS is not enabled. Explicitly set `NODE_ENV=development` only when permissive development behavior is needed; `npm run dev` sets it automatically through `scripts/dev-api.mjs`. `NODE_ENV` in `.env.local` does not override the runtime value.
 
 ```bash
 CORS_ORIGINS=https://your-domain.com NODE_ENV=production npm run dev
