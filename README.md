@@ -2,6 +2,8 @@
 
 > **[日本語はこちら](README.ja.md)**
 
+> **Live demo: [Open Dokkai Jikkyo AI on GitHub Pages](https://kikansha-tomasu.github.io/dokkai-jikkyo-ai/)**
+
 An **AI-powered live reading and original-question practice web app** designed for Japanese university entrance exam preparation.
 
 Enter an entrance-exam passage in modern Japanese, classical Japanese, classical Chinese, or English as an image, a multi-page PDF, a webcam capture, or text. The app narrates its reading and answers using the same reasoning order as top instructors for highly selective university entrance exams, smoothly following the text from beginning to end and marking it in real time with underlines, double underlines, wavy lines, boxes, circles, brackets, arrows, and elimination crosses. It uses **the same single black-pencil color as an actual exam, with meaning distinguished by symbol shape**.
