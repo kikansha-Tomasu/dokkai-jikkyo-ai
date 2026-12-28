@@ -163,5 +163,7 @@ describe('GitHub Pages static-host behavior', () => {
       preferDemoMode: true,
       ttsEngine: 'browser',
     });
+    expect(storage.getItem(SETTINGS_KEY)).not.toContain('dummy-key');
+    expect(JSON.parse(storage.getItem(SETTINGS_KEY)!)).not.toHaveProperty('apiKey');
   });
 });

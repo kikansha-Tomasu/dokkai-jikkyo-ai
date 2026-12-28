@@ -84,12 +84,14 @@ export function loadSettings(): AppSettings {
     if (!raw) return DEFAULT_SETTINGS;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return DEFAULT_SETTINGS;
-    let changed = false;
+    // Older versions persisted browser-entered API keys. Drop them during
+    // migration; credentials are kept in app memory only.
+    let changed = Object.prototype.hasOwnProperty.call(parsed, 'apiKey');
     const merged: AppSettings = {
       aiProvider: VALID_AI_PROVIDERS.has(parsed.aiProvider as AppSettings['aiProvider'])
         ? (parsed.aiProvider as AppSettings['aiProvider'])
         : DEFAULT_SETTINGS.aiProvider,
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : DEFAULT_SETTINGS.apiKey,
+      apiKey: DEFAULT_SETTINGS.apiKey,
       model:
         typeof parsed.model === 'string' && parsed.model.trim()
           ? (parsed.model as AppSettings['model'])
@@ -185,7 +187,20 @@ export function loadSettings(): AppSettings {
 }
 
 export function saveSettings(settings: AppSettings): void {
-  trySetItem(SETTINGS_KEY, JSON.stringify(settings));
+  trySetItem(
+    SETTINGS_KEY,
+    JSON.stringify({
+      aiProvider: settings.aiProvider,
+      model: settings.model,
+      preferDemoMode: settings.preferDemoMode,
+      autoVoiceNarration: settings.autoVoiceNarration,
+      defaultPlaybackSpeed: settings.defaultPlaybackSpeed,
+      ttsEngine: settings.ttsEngine,
+      hfTtsVoice: settings.hfTtsVoice,
+      geminiTtsVoice: settings.geminiTtsVoice,
+      liveModel: settings.liveModel,
+    }),
+  );
   trySetItem(HF_TTS_MIGRATION_KEY, '1');
   trySetItem(LOCAL_AI_MIGRATION_KEY, '1');
   trySetItem(AUTO_VOICE_MIGRATION_KEY, '1');

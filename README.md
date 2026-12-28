@@ -78,7 +78,7 @@ After startup, open `http://localhost:5173` in your browser. The backend API sta
 
 Choose either of these setup methods:
 
-- **Method A (in the app):** Click “AI Settings” in the upper-right corner and enter a Gemini API key and model (default: `gemini-4-hydrogen`). The key is stored only in the browser's `localStorage`.
+- **Method A (in the app):** Click “AI Settings” in the upper-right corner and enter a Gemini API key and model (default: `gemini-4-hydrogen`). The key is kept in app memory only and is never saved to `localStorage`; re-enter it after reloading the page. For a persistent deployment, configure `GEMINI_API_KEY` on the server instead.
 - **Method B (server environment variable):** Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY=...`.
 
 If the server cannot be reached, the app does not silently substitute a sample question for actual problem analysis. To try the app with sample content, explicitly turn on “Demo Mode” in AI Settings.

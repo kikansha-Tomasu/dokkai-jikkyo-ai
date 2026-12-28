@@ -46,7 +46,7 @@ describe('storage (localStorage persistence)', () => {
       expect(settings).toEqual(DEFAULT_SETTINGS);
     });
 
-    it('round-trips settings through save/load', () => {
+    it('persists preferences without persisting the API key', () => {
       // Pre-set migration keys so they don't override our test value
       localStorage.setItem('dokkai_jikkyo_local_ai_migrated_v2', '1');
       localStorage.setItem('dokkai_jikkyo_hf_tts_migrated_v2', '1');
@@ -55,7 +55,25 @@ describe('storage (localStorage persistence)', () => {
       saveSettings(custom);
       const loaded = loadSettings();
       expect(loaded.aiProvider).toBe('gemini');
-      expect(loaded.apiKey).toBe('test-key');
+      expect(loaded.apiKey).toBe('');
+      const saved = localStorage.getItem('dokkai_jikkyo_settings_v1')!;
+      expect(saved).not.toContain('test-key');
+      expect(JSON.parse(saved)).not.toHaveProperty('apiKey');
+    });
+
+    it('removes a legacy persisted API key while preserving other settings', () => {
+      localStorage.setItem(
+        'dokkai_jikkyo_settings_v1',
+        JSON.stringify({ ...DEFAULT_SETTINGS, model: 'gemini-4-neon', apiKey: 'legacy-secret' }),
+      );
+
+      const loaded = loadSettings();
+
+      expect(loaded.apiKey).toBe('');
+      expect(loaded.model).toBe('gemini-4-neon');
+      const saved = localStorage.getItem('dokkai_jikkyo_settings_v1')!;
+      expect(saved).not.toContain('legacy-secret');
+      expect(JSON.parse(saved)).not.toHaveProperty('apiKey');
     });
 
     it('normalizes invalid HF voice to F1', () => {
@@ -271,7 +289,7 @@ describe('storage (localStorage persistence)', () => {
     });
   });
 
-  it('keeps valid saved settings when a migration flag write fails', () => {
+  it('discards a legacy API key even when a migration flag write fails', () => {
     const originalSetItem = localStorage.setItem.bind(localStorage);
     localStorage.setItem = (key: string, value: string) => {
       if (key.includes('migrated')) throw new Error('quota exceeded');
@@ -283,13 +301,16 @@ describe('storage (localStorage persistence)', () => {
         JSON.stringify({ ...DEFAULT_SETTINGS, apiKey: 'keep-me' }),
       );
       const loaded = loadSettings();
-      expect(loaded.apiKey).toBe('keep-me');
+      expect(loaded.apiKey).toBe('');
+      const saved = localStorage.getItem('dokkai_jikkyo_settings_v1')!;
+      expect(saved).not.toContain('keep-me');
+      expect(JSON.parse(saved)).not.toHaveProperty('apiKey');
     } finally {
       localStorage.setItem = originalSetItem;
     }
   });
 
-  it('preserves a brand-new user choice of Gemini provider and browser TTS across reload', () => {
+  it('preserves provider and TTS choices but requires API keys again after reload', () => {
     // First load on fresh storage (no migration keys yet)
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     saveSettings({
@@ -301,7 +322,8 @@ describe('storage (localStorage persistence)', () => {
     const reloaded = loadSettings();
     expect(reloaded.aiProvider).toBe('gemini');
     expect(reloaded.ttsEngine).toBe('browser');
-    expect(reloaded.apiKey).toBe('AIzaSyTestKey1234567890');
+    expect(reloaded.apiKey).toBe('');
+    expect(localStorage.getItem('dokkai_jikkyo_settings_v1')).not.toContain('AIzaSyTestKey1234567890');
   });
 
   it('sanitizes corrupt non-string fields in stored settings without crashing', () => {

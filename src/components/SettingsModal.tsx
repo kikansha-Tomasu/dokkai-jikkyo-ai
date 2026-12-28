@@ -285,6 +285,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                <p className="mt-1.5 text-[11px] text-[#525866]">
+                  APIキーはこのタブのメモリ内だけで使用し、localStorageには保存しません。再読み込み後は再入力が必要です。
+                </p>
                 {!health.hasServerApiKey && !draft.apiKey.trim() && (
                   <p className="mt-1.5 text-[11px] font-semibold text-[#B45309]">
                     Gemini API を利用するには API キーの入力が必要です（未入力の場合はローカルAIをご利用ください）。
